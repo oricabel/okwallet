@@ -30,7 +30,7 @@ import streamlit.components.v1 as components
 # ==============================================================================
 # 0. VERSION
 # ==============================================================================
-APP_VERSION = "40.1"
+APP_VERSION = "41.0"
 APP_BUILD_DATE = "2026-12-03"
 
 # ==============================================================================
@@ -333,8 +333,14 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], 
     background-color: var(--bg-main) !important;
     color: var(--text-main) !important;
 }
+/* Bottom dead zone: phones draw their own buttons (back / home / gesture bar) over the bottom of an installed
+   web app. Keep everything clear of it: the phone reports the height; installed, assume at least 48px. */
+:root { --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px); }
+@media (display-mode: standalone), (display-mode: fullscreen) {
+    :root { --safe-b: max(env(safe-area-inset-bottom, 0px), 48px); }
+}
 .block-container {
-    padding: 0.6rem 0.7rem 4.5rem 0.7rem !important;
+    padding: calc(0.6rem + var(--safe-t)) 0.7rem calc(4.5rem + var(--safe-b)) 0.7rem !important;
     max-width: 520px !important;
     width: 100% !important;
     box-sizing: border-box !important;
@@ -421,6 +427,9 @@ div[data-testid="stNumberInput"] input,
 div[data-testid="stTextInput"] div[data-baseweb="input"],
 div[data-testid="stTextInput"] div[data-baseweb="base-input"],
 div[data-testid="stTextInput"] input,
+div[data-testid="stTextInputRootElement"],
+div[data-testid="stTextAreaRootElement"],
+div[data-testid="stTextArea"] textarea,
 div[data-testid="stDateInput"] div[data-baseweb="input"],
 div[data-testid="stDateInput"] div[data-baseweb="base-input"],
 div[data-testid="stDateInput"] input {
@@ -488,7 +497,7 @@ div[data-testid="stDialog"] [role="dialog"] {
     border-radius: 14px !important;
     padding: 0.75rem 0.9rem 0.85rem 0.9rem !important;
     max-height: 94vh !important;
-    max-height: 94dvh !important;
+    max-height: calc(94dvh - var(--safe-b) - var(--safe-t)) !important;
     overflow-y: auto !important;
     -webkit-overflow-scrolling: touch;
     touch-action: pan-y;
@@ -499,7 +508,21 @@ div[data-testid="stDialog"] [role="dialog"] span,
 div[data-testid="stDialog"] [role="dialog"] label,
 div[data-testid="stDialog"] [role="dialog"] h1,
 div[data-testid="stDialog"] [role="dialog"] h2,
-div[data-testid="stDialog"] [role="dialog"] h3 { color: var(--menu-text) !important; }
+div[data-testid="stDialog"] [role="dialog"] h3,
+div[data-testid="stDialog"] [role="dialog"] div[data-testid="stMarkdownContainer"] { color: var(--menu-text) !important; }
+/* Pop-ups sit outside .stApp on newer Streamlit: give their plain buttons the app's colours too */
+div[data-testid="stDialog"] .stButton button:not([kind="primary"]):not([data-testid="stBaseButton-primary"]) {
+    border-radius: 10px !important;
+    min-height: 2.15rem !important;
+    font-weight: 600 !important;
+    font-size: 0.80rem !important;
+    background: var(--bg-elevated) !important;
+    color: var(--menu-text) !important;
+    border: 1px solid var(--border-col) !important;
+    box-shadow: none !important;
+}
+div[data-testid="stDialog"] .stButton button:not([kind="primary"]):not([data-testid="stBaseButton-primary"]) p { color: var(--menu-text) !important; }
+div[data-testid="stDialog"] [data-testid="stTooltipIcon"] svg, .stApp [data-testid="stTooltipIcon"] svg { color: var(--text-sub) !important; stroke: var(--text-sub) !important; opacity: 1 !important; }
 div[data-testid="stDialog"] button[aria-label="Close"] {
     color: var(--menu-text) !important;
     background: transparent !important;
@@ -535,8 +558,8 @@ div[data-testid="stToggle"] label, div[data-testid="stToggle"] p { color: var(--
 div[data-testid="stCheckbox"] { margin: 0 !important; }
 
 /* ---------- Header with ☰ menu button ---------- */
-.app-title-hdr { margin: 0; padding: 0; display: flex; align-items: baseline; gap: 6px; font-size: 1.12rem; font-weight: 800; }
-.app-title-hdr .ver { font-size: 0.70rem; font-weight: 700; color: var(--text-sub) !important; opacity: 0.9; }
+.app-title-hdr { margin: 0; padding: 0; display: flex; align-items: baseline; gap: 7px; font-size: 1.5rem; font-weight: 800; line-height: 1.2; }
+.app-title-hdr .name { letter-spacing: -0.02em; }
 .app-title-hdr .tab { font-size: 0.80rem; font-weight: 600; color: var(--text-sub) !important; }
 div[data-testid="stHorizontalBlock"]:has(.app-title-hdr) { margin-bottom: 4px !important; }
 div[data-testid="stHorizontalBlock"]:has(.app-title-hdr) > div[data-testid="stColumn"]:last-child .stButton {
@@ -575,7 +598,7 @@ BLK(side-drawer-marker) {
     background: var(--bg-menu) !important;
     border-left: 1px solid var(--menu-border) !important;
     box-shadow: var(--shadow) !important;
-    padding: 10px 8px 30px 8px !important;
+    padding: calc(10px + var(--safe-t)) 8px calc(30px + var(--safe-b)) 8px !important;
     gap: 0.2rem !important;
     box-sizing: border-box !important;
     animation: ftSlideIn 0.18s ease-out;
@@ -585,7 +608,7 @@ BLK(side-drawer-marker) {
 .drawer-title { font-size: 1.02rem; font-weight: 800; letter-spacing: -0.01em; padding-left: 6px; line-height: 1.9rem; }
 .drawer-section { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-sub) !important; margin: 4px 0 0 4px; padding-top: 6px; border-top: 1px solid var(--border-col); line-height: 1.3; }
 .drawer-foot { font-size: 0.62rem; color: var(--text-sub) !important; }
-BLK(side-drawer-marker) > div[data-testid="stElementContainer"]:has(.drawer-foot) { position: absolute !important; left: 14px !important; bottom: 10px !important; width: auto !important; }
+BLK(side-drawer-marker) > div[data-testid="stElementContainer"]:has(.drawer-foot) { position: absolute !important; left: 14px !important; bottom: calc(10px + var(--safe-b)) !important; width: auto !important; }
 BLK(side-drawer-marker) div[data-testid="stMarkdownContainer"]:has(.drawer-section),
 BLK(side-drawer-marker) div[data-testid="stMarkdownContainer"]:has(.drawer-title) { margin-bottom: 0 !important; }
 BLK(side-drawer-marker) > div[data-testid="stHorizontalBlock"]:first-of-type { margin-bottom: 4px !important; padding-bottom: 6px; border-bottom: 1px solid var(--border-col); gap: 0.15rem !important; }
@@ -880,13 +903,25 @@ BLK(an-pill-grid-wrap) div[data-testid="stHorizontalBlock"] { gap: 0.28rem !impo
 }
 .stApp BLK(an-pill-grid-wrap) .stButton button p { font-size: 0.74rem !important; line-height: 1.15 !important; margin: 0 !important; }
 
+/* Projection summary (Analytics) */
+.ps-box { background: var(--bg-card); border: 1px solid var(--border-col); border-radius: 12px; padding: 8px 10px 9px; margin: 2px 0 6px; }
+.ps-title { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-sub) !important; margin: 2px 0 4px; }
+.ps-title:not(:first-child) { margin-top: 8px; }
+.ps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 6px; }
+.ps-cell { background: var(--bg-elevated); border-radius: 9px; padding: 6px 8px; min-width: 0; }
+.ps-lbl { font-size: 0.68rem; font-weight: 600; color: var(--text-sub) !important; }
+.ps-val { font-size: 0.98rem; font-weight: 800; color: var(--text-main) !important; white-space: nowrap; }
+.ps-val.pos { color: #10b981 !important; }
+.ps-val.neg { color: #ef4444 !important; }
+.ps-sub { font-size: 0.68rem; color: var(--text-sub) !important; }
+
 /* Prediction settings popup */
 .pred-settings-card { display: flex; flex-direction: column; gap: 6px; font-size: 0.79rem; line-height: 1.3; margin-bottom: 14px; }
 /* Streamlit pulls the next element up by 16px under markdown; HTML blocks in pop-ups have no trailing paragraph margin to absorb it */
 div[data-testid="stDialog"] [role="dialog"] div[data-testid="stMarkdownContainer"]:has(> div:last-child) { margin-bottom: 0 !important; }
 .pred-row { background: rgba(148, 163, 184, 0.10); border: 1px solid var(--menu-border); border-radius: 10px; padding: 7px 10px; }
-.pred-row-lbl { font-size: 0.67rem; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.75; margin-bottom: 2px; font-weight: 700; }
-.pred-row-val { font-size: 0.81rem; font-weight: 600; word-break: break-word; }
+.pred-row-lbl { font-size: 0.67rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-sub) !important; margin-bottom: 2px; font-weight: 700; }
+.pred-row-val { font-size: 0.84rem; font-weight: 600; word-break: break-word; color: var(--menu-text) !important; }
 .pred-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .pred-net-highlight { background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 10px; padding: 8px 10px; }
 
@@ -989,6 +1024,20 @@ BLK(title-row) div[data-testid="stMarkdownContainer"] { margin-bottom: 0 !import
 .pm-note { font-size: 0.68rem; color: var(--text-sub) !important; line-height: 1.45; margin-top: 7px; }
 .pm-dim { color: var(--text-sub) !important; font-weight: 500; }
 .pm-cat { margin-bottom: 8px; }
+.pm-cat-d { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; }
+.pm-d { font-size: 0.64rem; font-weight: 700; white-space: nowrap; }
+.pm-d.good { color: #10b981 !important; }
+.pm-d.bad { color: #ef4444 !important; }
+.pm-d.same { color: var(--text-sub) !important; }
+.cert.done { background: var(--bg-elevated); color: var(--text-sub) !important; }
+.pm-nav { text-align: center; line-height: 1.2; }
+.pm-nav b { display: block; font-size: 0.92rem; }
+.pm-nav span { font-size: 0.66rem; color: var(--text-sub) !important; }
+.stApp .st-key-pm_prev_btn button, .stApp .st-key-pm_next_btn button,
+.stApp .st-key-trip_prev_btn button, .stApp .st-key-trip_next_btn button { min-height: 2rem !important; padding: 0 !important; }
+.stApp .st-key-pm_prev_btn button p, .stApp .st-key-pm_next_btn button p,
+.stApp .st-key-trip_prev_btn button p, .stApp .st-key-trip_next_btn button p { font-size: 1.15rem !important; line-height: 1 !important; }
+.stApp .st-key-pm_prev_btn button:disabled, .stApp .st-key-pm_next_btn button:disabled { opacity: 0.35 !important; }
 .pm-cat .row-head { font-size: 0.78rem; margin-bottom: 3px; }
 .cert, .pm-cert { font-size: 0.62rem !important; font-weight: 700; padding: 2px 7px; border-radius: 999px; display: inline-block; }
 .pm-cert { margin-top: 3px; }
@@ -1036,7 +1085,7 @@ def inject_theme_css(dark_mode: bool):
 
 # Helper code is installed ONCE into the main page (not the iframe), so its listeners survive the
 # iframe being replaced on every Streamlit rerun. Each rerun only updates the theme and re-runs the hooks.
-_UX_CORE_VERSION = "40.0-1"
+_UX_CORE_VERSION = "41.0-1"
 _UX_CORE_JS = r"""
 (function() {
     const win = window;
@@ -1286,12 +1335,23 @@ _UX_CORE_JS = r"""
     }
 
     // 4. Swipe left anywhere to open the side menu; swipe right to close it (the drawer follows the finger)
-    if (!win.__ftSwipeBound) {
+    if (!win.__ftSwipeBound2) {
+        win.__ftSwipeBound2 = true;
         win.__ftSwipeBound = true;
         const SKIP = '[data-testid="stSlider"], [role="slider"], [data-testid="stPlotlyChart"], .js-plotly-plot, ' +
                      'input, textarea, [data-testid="stDialog"], [data-testid="stDataFrame"], [data-baseweb="select"], ' +
                      '[role="listbox"], [data-testid="stSelectbox"]';
-        const sw = { ok: false, x: 0, y: 0, t: 0, drawer: null };
+        const sw = { ok: false, x: 0, y: 0, t: 0, drawer: null, zone: null, zoneEl: null };
+        const ZONE_BLK = 'div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] .ft-swipe-zone)';
+        const zoneFor = function(t) {
+            const blk = t && t.closest ? t.closest(ZONE_BLK) : null;
+            if (blk) {
+                const mk = blk.querySelector(':scope > div[data-testid="stElementContainer"] .ft-swipe-zone');
+                if (mk) return { mk: mk, el: blk };
+            }
+            const pg = doc.querySelector('.ft-swipe-page');
+            return pg ? { mk: pg, el: null } : null;
+        };
         const drawerEl = function() {
             const mk = doc.querySelector('.side-drawer-marker');
             return mk ? mk.closest('div[data-testid="stVerticalBlock"]') : null;
@@ -1307,9 +1367,21 @@ _UX_CORE_JS = r"""
             sw.drawer = drawerEl();
             // Inside the open drawer every swipe counts; elsewhere skip sliders, charts and inputs
             sw.ok = !!sw.drawer || !(t && t.closest && t.closest(SKIP));
+            const z = (!sw.drawer && sw.ok) ? zoneFor(t) : null;
+            sw.zone = z ? z.mk : null;
+            sw.zoneEl = z ? z.el : null;
             sw.x = e.touches[0].clientX; sw.y = e.touches[0].clientY; sw.t = Date.now();
         }, { passive: true, capture: true });
         doc.addEventListener('touchmove', function(e) {
+            if (sw.ok && sw.zoneEl && e.touches.length === 1) {
+                const zdx = e.touches[0].clientX - sw.x, zdy = e.touches[0].clientY - sw.y;
+                if (Math.abs(zdx) > 10 && Math.abs(zdx) > Math.abs(zdy)) {
+                    sw.zoneEl.dataset.ftSwipe = '1';
+                    sw.zoneEl.style.setProperty('transition', 'none', 'important');
+                    sw.zoneEl.style.setProperty('transform', 'translateX(' + (zdx * 0.4) + 'px)', 'important');
+                }
+                return;
+            }
             if (!sw.ok || !sw.drawer || e.touches.length !== 1) return;
             const dx = e.touches[0].clientX - sw.x, dy = e.touches[0].clientY - sw.y;
             if (dx > 8 && dx > Math.abs(dy)) {
@@ -1323,6 +1395,12 @@ _UX_CORE_JS = r"""
             sw.ok = false;
             const c = e.changedTouches && e.changedTouches[0];
             const drawer = sw.drawer;
+            const zone = sw.zone, zoneEl = sw.zoneEl;
+            sw.zone = null; sw.zoneEl = null;
+            if (zoneEl) {
+                zoneEl.style.setProperty('transition', 'transform 0.15s ease-out', 'important');
+                zoneEl.style.removeProperty('transform');
+            }
             if (!c) { if (drawer) drawer.style.removeProperty('transform'); return; }
             const dx = c.clientX - sw.x, dy = c.clientY - sw.y;
             const horiz = Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.4 && (Date.now() - sw.t) < 900;
@@ -1335,6 +1413,10 @@ _UX_CORE_JS = r"""
                 } else {
                     drawer.style.removeProperty('transform');
                 }
+            } else if (horiz && zone) {
+                const k = dx < 0 ? zone.getAttribute('data-next') : zone.getAttribute('data-prev');
+                const b = k ? doc.querySelector('.st-key-' + k + ' button') : null;
+                if (b && !b.disabled) b.click();
             } else if (horiz && dx < 0) {
                 clickKey('menu_btn');
             }
@@ -3494,6 +3576,53 @@ def is_credit_card_settlement(desc):
     return False
 
 
+# A bank row that pays a credit card bill. Brands let it be matched to the card's own statement.
+_CARD_BILL_EXTRA_RE = re.compile(r"פרימיום\s*אקספרס|אמריקן|אמקס|ישראכרט|כ\.?א\.?ל\b|מקס\s*(?:איט|it)\b|דיינרס|לאומי\s*קארד", re.I)
+_CARD_BRAND_RES = {
+    "amex": re.compile(r"אמריקן|אמקס|אקספרס|amex|american\s*express", re.I),
+    "isracard": re.compile(r"ישראכרט|isracard", re.I),
+    "cal": re.compile(r"כ\.?א\.?ל\b|ויזה|visa|\bcal\b", re.I),
+    "max": re.compile(r"מקס|\bmax\b|לאומי\s*קארד|leumi\s*card", re.I),
+    "diners": re.compile(r"דיינרס|diners", re.I),
+}
+
+
+def _card_brand(text):
+    t = str(text or "")
+    return next((b for b, rx in _CARD_BRAND_RES.items() if rx.search(t)), "")
+
+
+def card_bill_duplicate_mask(exp_df, card_accounts, window_days=75):
+    """True for bank rows that pay a credit card bill when that card's own charges are in the data too:
+    the charges are already counted one by one, so the bank's lump sum would count them twice.
+    A bill with no matching card statement stays (then it is the only record of that spending)."""
+    if exp_df is None or exp_df.empty or not card_accounts:
+        return pd.Series(False, index=exp_df.index if exp_df is not None else None, dtype=bool)
+    pm = exp_df["payment_method"].astype(str)
+    desc = exp_df["description"].astype(str) + " " + exp_df.get("original_merchant", pd.Series("", index=exp_df.index)).astype(str)
+    is_bank = ~pm.isin(card_accounts)
+    is_bill = desc.apply(lambda d: bool(is_credit_card_settlement(d) or _CARD_BILL_EXTRA_RE.search(d)))
+    cand = is_bank & is_bill & exp_df["date_dt"].notna()
+    out = pd.Series(False, index=exp_df.index, dtype=bool)
+    if not cand.any():
+        return out
+    card_rows = exp_df[pm.isin(card_accounts) & exp_df["date_dt"].notna()]
+    if card_rows.empty:
+        return out
+    acct_info = {a: (_card_brand(a), set(re.findall(r"\d{4}", str(a)))) for a in card_accounts}
+    for idx in exp_df.index[cand]:
+        bill_dt = exp_df.at[idx, "date_dt"]
+        d = desc.at[idx]
+        brand, digits = _card_brand(d), set(re.findall(r"(?<!\d)\d{4}(?!\d)", d))
+        recent = card_rows[(card_rows["date_dt"] <= bill_dt) & (card_rows["date_dt"] >= bill_dt - pd.Timedelta(days=window_days))]
+        for acct in recent["payment_method"].astype(str).unique():
+            a_brand, a_digits = acct_info.get(acct, ("", set()))
+            if (digits & a_digits) or (brand and a_brand == brand) or not brand or not a_brand:
+                out.at[idx] = True
+                break
+    return out
+
+
 def parse_fibi_bank(uploaded_file, custom_rules, df_raw=None, header_idx=None):
     fibi_df = read_any_excel_file(uploaded_file) if df_raw is None else df_raw
     if header_idx is None:
@@ -3804,6 +3933,12 @@ def _cached_load_preprocessed_data(db_path, db_mtime):
         for c, dflt in (("savings_account", ""), ("savings_type", "General Savings"), ("trip_name", ""), ("payment_method", "")):
             expenses_df[c] = expenses_df[c].fillna(dflt).astype(str)
         expenses_df = expenses_df.sort_values(by="date_dt", ascending=True).reset_index(drop=True)
+        # Drop the bank's lump-sum payment of a card bill when the card's own statement is imported (no double counting)
+        _accts = sorted(set(expenses_df["payment_method"].astype(str)) - {""})
+        _cards = {a for a, c in get_account_settings(db, _accts).items() if c["is_card"]}
+        _dup = card_bill_duplicate_mask(expenses_df, _cards)
+        if _dup.any():
+            expenses_df = expenses_df[~_dup].reset_index(drop=True)
 
     if not incomes_df.empty:
         incomes_df["date_dt"] = pd.to_datetime(incomes_df["date"], errors="coerce")
@@ -4569,7 +4704,7 @@ active_tab = st.session_state["active_tab"]
 hdr_l, hdr_r = st.columns([5, 1], vertical_alignment="center")
 with hdr_l:
     st.markdown(
-        f'<div class="app-title-hdr"><span>OKwallet</span><span class="ver">V{APP_VERSION}</span>'
+        f'<div class="app-title-hdr"><span class="name">OKwallet</span>'
         f'<span class="tab">· {esc(NAV_LABELS[active_tab])}</span></div>',
         unsafe_allow_html=True,
     )
@@ -5433,12 +5568,151 @@ def predict_current_month(pi, today):
     return out
 
 
+def _bank_at_month_end(ym):
+    """Bank balance at the end of a past month: today's cash minus everything after that month, plus card charges
+    that were still waiting for their bill on that day."""
+    y, m = int(ym[:4]), int(ym[5:7])
+    m_end = datetime.date(y, m, calendar.monthrange(y, m)[1])
+    end_ts = pd.Timestamp(m_end)
+    after_e = expenses_df[expenses_df["date_dt"] > end_ts] if not expenses_df.empty else expenses_df
+    after_i = incomes_df[incomes_df["date_dt"] > end_ts] if not incomes_df.empty else incomes_df
+    flow_after = (
+        (float(after_i[after_i["is_savings"] == 0]["amount"].sum()) if not after_i.empty else 0.0)
+        - (float(after_e["amount"].sum()) if not after_e.empty else 0.0)
+    )
+    upto_e = expenses_df[expenses_df["date_dt"] <= end_ts] if not expenses_df.empty else expenses_df
+    upto_i = incomes_df[incomes_df["date_dt"] <= end_ts] if not incomes_df.empty else incomes_df
+    pending = compute_card_pending(upto_e, upto_i, acct_settings, m_end)["total"]
+    return current_liquid_cash - flow_after + pending
+
+
+def _month_actuals(pi, ym):
+    """What a finished month looked like, counted the same way as the This month estimate."""
+    pure, inc = pi["pure"], pi["inc"]
+    e = pure[pure["ym"] == ym] if not pure.empty else pure
+    cats = e.groupby(e["category"].astype(str))["amount"].sum() if not e.empty else pd.Series(dtype=float)
+    inc_tot = 0.0
+    if not inc.empty:
+        is_pay = inc["category"].astype(str) == "Paycheck"
+        pay_ym = (inc["date_dt"] + pd.Timedelta(days=4)).dt.strftime("%Y-%m")
+        inc_tot = float(inc[is_pay & (pay_ym == ym)]["amount"].sum()) + float(inc[~is_pay & (inc["ym"] == ym)]["amount"].sum())
+    return {"ym": ym, "exp": float(e["amount"].sum()) if not e.empty else 0.0, "inc": inc_tot,
+            "cats": cats, "n": len(e), "bank_end": _bank_at_month_end(ym)}
+
+
+def _pm_delta(cur, other, other_ym, up_is_good):
+    """'▲₪120 9% vs Nov', coloured by whether the change is good news."""
+    lbl = pd.Timestamp(f"{other_ym}-01").strftime("%b")
+    d = cur - other
+    if abs(d) < 1:
+        return f'<span class="pm-d same">= {lbl}</span>'
+    good = (d > 0) == up_is_good
+    pct = f" {abs(d) / abs(other) * 100:.0f}%" if abs(other) >= 1 else ""
+    return f'<span class="pm-d {"good" if good else "bad"}">{"▲" if d > 0 else "▼"}₪{abs(d):,.0f}{pct} vs {lbl}</span>'
+
+
+def _set_pm_month(ym):
+    if ym:
+        st.session_state["home_pm_ym"] = ym
+
+
 def render_month_prediction():
     pi = projection_inputs()
+    cur_ym = TODAY.strftime("%Y-%m")
+    months = [ym for ym in full_ym_list if ym < cur_ym] + [cur_ym]
+    sel = st.session_state.get("home_pm_ym")
+    if sel not in months:
+        sel = cur_ym
+    idx = months.index(sel)
+    prev_ym = months[idx - 1] if idx > 0 else None
+    next_ym = months[idx + 1] if idx + 1 < len(months) else None
+    is_cur = sel == cur_ym
+
+    st.markdown(f"##### {'This month' if is_cur else 'Month by month'}")
+    with st.container():
+        st.markdown('<div class="ft-marker ft-swipe-zone" data-prev="pm_prev_btn" data-next="pm_next_btn"></div>',
+                    unsafe_allow_html=True)
+        n1, n2, n3 = st.columns([0.55, 3, 0.55], vertical_alignment="center")
+        with n1:
+            st.button("‹", key="pm_prev_btn", disabled=prev_ym is None, on_click=_set_pm_month, args=(prev_ym,), **FULL)
+        with n2:
+            title = pd.Timestamp(f"{sel}-01").strftime("%B %Y")
+            hint = "now · swipe for past months" if is_cur else "swipe or tap ‹ ›"
+            st.markdown(f'<div class="pm-nav"><b>{title}</b><span>{hint}</span></div>', unsafe_allow_html=True)
+        with n3:
+            st.button("›", key="pm_next_btn", disabled=next_ym is None, on_click=_set_pm_month, args=(next_ym,), **FULL)
+        if is_cur:
+            _render_current_month_card(pi, prev_ym)
+        else:
+            _render_past_month_card(pi, sel, prev_ym, next_ym)
+
+
+def _render_past_month_card(pi, ym, prev_ym, next_ym):
+    cur_ym = TODAY.strftime("%Y-%m")
+    a = _month_actuals(pi, ym)
+    pa = _month_actuals(pi, prev_ym) if prev_ym else None
+    na = _month_actuals(pi, next_ym) if (next_ym and next_ym != cur_ym) else None
+    mname = pd.Timestamp(f"{ym}-01").strftime("%B")
+
+    def deltas(key, up_good):
+        out = []
+        if pa is not None:
+            out.append(_pm_delta(a[key], pa[key], prev_ym, up_good))
+        if na is not None:
+            out.append(_pm_delta(a[key], na[key], next_ym, up_good))
+        return "".join(f'<div class="pm-sub">{d}</div>' for d in out)
+
+    net = a["inc"] - a["exp"]
+    if pa is not None and na is not None:
+        cmp_txt = "Arrows compare it with the month before and the month after."
+    elif pa is not None:
+        cmp_txt = "Arrows compare it with the month before" + (
+            f" ({pd.Timestamp(f'{cur_ym}-01'):%B} is still running)." if next_ym == cur_ym else ".")
+    elif na is not None:
+        cmp_txt = "Arrows compare it with the month after."
+    else:
+        cmp_txt = ""
+    note = f"{mname} in full: {a['n']} expenses, net {fmt_ils(net, signed=True)}. {cmp_txt} Counted with your prediction settings."
+    st.markdown(squash_html(f"""
+        <div class="ft-card pm-card">
+          <div class="row-head"><span>{mname}: actual</span><span class="cert done">Final</span></div>
+          <div class="pm-grid">
+            <div class="pm-cell"><div class="pm-lbl">Expenses</div><div class="pm-val">₪{a['exp']:,.0f}</div>{deltas('exp', False)}</div>
+            <div class="pm-cell"><div class="pm-lbl">Income</div><div class="pm-val">₪{a['inc']:,.0f}</div>{deltas('inc', True)}</div>
+            <div class="pm-cell"><div class="pm-lbl">Month-end bank</div><div class="pm-val">₪{a['bank_end']:,.0f}</div>{deltas('bank_end', True)}</div>
+          </div>
+          <div class="pm-note">{esc(note)}</div>
+        </div>"""), unsafe_allow_html=True)
+    cats = a["cats"][a["cats"] >= 1].sort_values(ascending=False)
+    if cats.empty:
+        return
+    with st.expander(f"{mname} by category"):
+        top = float(cats.iloc[0])
+        rows = []
+        for c, v in list(cats.items())[:12]:
+            icon, col = get_cat_icon_color(c)
+            ds = []
+            if pa is not None:
+                ds.append(_pm_delta(v, float(pa["cats"].get(c, 0.0)), prev_ym, False))
+            if na is not None:
+                ds.append(_pm_delta(v, float(na["cats"].get(c, 0.0)), next_ym, False))
+            rows.append(
+                f'<div class="pm-cat"><div class="row-head"><span>{icon} {esc(short_cat(c))}</span><span>₪{v:,.0f}</span></div>'
+                f'<div class="ft-bar-bg"><div class="ft-bar" style="width:{v / top * 100:.1f}%;background:{col};"></div></div>'
+                f'<div class="pm-cat-d">{"".join(ds)}</div></div>'
+            )
+        if len(cats) > 12:
+            rest = cats.iloc[12:]
+            rows.append(f'<div class="pm-note">+{len(rest)} more: ₪{float(rest.sum()):,.0f}</div>')
+        st.markdown('<div class="pm-cats">' + "".join(rows) + "</div>", unsafe_allow_html=True)
+
+
+def _render_current_month_card(pi, prev_ym):
     pr = predict_current_month(pi, TODAY)
     mname = pd.Timestamp(f"{pr['cur_ym']}-01").strftime("%B")
     if not pr["hist"]:
         return
+    pa = _month_actuals(pi, prev_ym) if prev_ym else None
     e_lbl, e_cls = certainty_label(pr["exp_band"], pr["exp_pred"])
     i_lbl, i_cls = certainty_label(pr["inc_band"], pr["inc_pred"])
     worst = min((e_lbl, e_cls), (i_lbl, i_cls), key=lambda x: ["low", "med", "high"].index(x[1]))
@@ -5460,18 +5734,24 @@ def render_month_prediction():
     extra = [x for x in (esc(pay_note), f"card bills due by month end ₪{pr['bills_due']:,.0f}" if abs(pr["bills_due"]) >= 1 else "") if x]
     if extra:
         parts.append(" · ".join(extra) + ".")
+    if pa is not None:
+        parts.append(f"Arrows compare the expected month with {pd.Timestamp(f'{prev_ym}-01'):%B}.")
     parts.append(f"History: {fmt_short_ym(pr['hist'][0])} → {fmt_short_ym(pr['hist'][-1])} ({len(pr['hist'])} months), {sig}, from your prediction settings.")
     note = " ".join(parts)
+
+    def vs(val, key, up_good):
+        return f'<div class="pm-sub">{_pm_delta(val, pa[key], prev_ym, up_good)}</div>' if pa is not None else ""
+
     st.markdown(squash_html(f"""
         <div class="ft-card pm-card">
           <div class="row-head"><span>{mname}: so far → expected</span><span class="cert {worst[1]}">{worst[0]} certainty</span></div>
           <div class="pm-grid">
             <div class="pm-cell"><div class="pm-lbl">Expenses</div><div class="pm-val">₪{pr['exp_pred']:,.0f}</div>
-              <div class="pm-sub">₪{pr['exp_so_far']:,.0f} so far · ±₪{pr['exp_band']:,.0f}</div><div class="pm-cert {e_cls}">{e_lbl}</div></div>
+              <div class="pm-sub">₪{pr['exp_so_far']:,.0f} so far · ±₪{pr['exp_band']:,.0f}</div>{vs(pr['exp_pred'], 'exp', False)}<div class="pm-cert {e_cls}">{e_lbl}</div></div>
             <div class="pm-cell"><div class="pm-lbl">Income</div><div class="pm-val">₪{pr['inc_pred']:,.0f}</div>
-              <div class="pm-sub">₪{pr['inc_so_far']:,.0f} so far · ±₪{pr['inc_band']:,.0f}</div><div class="pm-cert {i_cls}">{i_lbl}</div></div>
+              <div class="pm-sub">₪{pr['inc_so_far']:,.0f} so far · ±₪{pr['inc_band']:,.0f}</div>{vs(pr['inc_pred'], 'inc', True)}<div class="pm-cert {i_cls}">{i_lbl}</div></div>
             <div class="pm-cell"><div class="pm-lbl">Month-end bank</div><div class="pm-val">₪{pr['bank_end']:,.0f}</div>
-              <div class="pm-sub">now ₪{bank_cash_now:,.0f} · ±₪{pr['bank_band']:,.0f}</div></div>
+              <div class="pm-sub">now ₪{bank_cash_now:,.0f} · ±₪{pr['bank_band']:,.0f}</div>{vs(pr['bank_end'], 'bank_end', True)}</div>
           </div>
           <div class="ft-bar-bg" style="margin-top:8px;"><div class="ft-bar" style="width:{pct:.1f}%;background:#ef4444;"></div></div>
           <div class="pm-note">{note}</div>
@@ -5482,10 +5762,12 @@ def render_month_prediction():
             for r in pr["cats"][:12]:
                 icon, col = get_cat_icon_color(r["cat"])
                 w = min(100.0, r["so_far"] / r["pred"] * 100) if r["pred"] > 0 else 0.0
+                d_html = (f'<div class="pm-cat-d">{_pm_delta(r["pred"], float(pa["cats"].get(r["cat"], 0.0)), prev_ym, False)}</div>'
+                          if pa is not None else "")
                 rows.append(
                     f'<div class="pm-cat"><div class="row-head"><span>{icon} {esc(short_cat(r["cat"]))}</span>'
                     f'<span>₪{r["so_far"]:,.0f} <span class="pm-dim">→ ₪{r["pred"]:,.0f}</span></span></div>'
-                    f'<div class="ft-bar-bg"><div class="ft-bar" style="width:{w:.1f}%;background:{col};"></div></div></div>'
+                    f'<div class="ft-bar-bg"><div class="ft-bar" style="width:{w:.1f}%;background:{col};"></div></div>{d_html}</div>'
                 )
             if len(pr["cats"]) > 12:
                 rest = pr["cats"][12:]
@@ -5577,7 +5859,6 @@ if active_tab == "Home":
                 unsafe_allow_html=True,
             )
 
-    st.markdown("##### This month")
     render_month_prediction()
 
     st.markdown("##### Cash Flow Trend")
@@ -6137,6 +6418,31 @@ elif active_tab == "Wealth":
 # ----------------- TRIPS -----------------
 elif active_tab == "Trips":
     trips_meta_df = db["Trips"].copy()
+
+    def _trip_cards():
+        cards = []
+        for t_name in defined_trips:
+            t_tx = expenses_df[expenses_df["trip_name"] == t_name] if not expenses_df.empty else pd.DataFrame()
+            if not t_tx.empty:
+                d_min, d_max = str(t_tx["date"].min()), str(t_tx["date"].max())
+            else:
+                meta_m = trips_meta_df[trips_meta_df["name"].astype(str) == t_name]
+                d_min = str(meta_m.iloc[0]["start_date"]) if not meta_m.empty else ""
+                d_max = str(meta_m.iloc[0]["end_date"]) if not meta_m.empty else ""
+            cards.append({
+                "name": t_name,
+                "date_lbl": f"{fmt_short_date(d_min)} → {fmt_short_date(d_max)}" if (d_min and d_max) else "No dates",
+                "sort_date": d_max or d_min or "0000-00-00",
+                "count": len(t_tx),
+                "cost": float(t_tx["amount"].sum()) if not t_tx.empty else 0.0,
+            })
+        cards.sort(key=lambda x: x["sort_date"], reverse=True)
+        return cards
+
+    def _open_trip(name):
+        st.session_state["selected_trip_view"] = name
+        st.session_state["open_trip_category"] = None
+
     sel_trip_view = st.session_state.get("selected_trip_view")
     if sel_trip_view and sel_trip_view not in defined_trips:
         st.session_state["selected_trip_view"] = None
@@ -6162,6 +6468,21 @@ elif active_tab == "Trips":
         with b4:
             if st.button("🗑️", key="trip_delete_req_btn", help="Delete trip", **FULL):
                 open_delete_trip_confirm_popup(sel_trip_view, len(trip_tx))
+
+        _order = [c["name"] for c in _trip_cards()]
+        if len(_order) > 1 and sel_trip_view in _order:
+            _ti = _order.index(sel_trip_view)
+            _prev_t, _next_t = _order[(_ti - 1) % len(_order)], _order[(_ti + 1) % len(_order)]
+            st.markdown('<div class="ft-marker ft-swipe-page" data-prev="trip_prev_btn" data-next="trip_next_btn"></div>',
+                        unsafe_allow_html=True)
+            tn1, tn2, tn3 = st.columns([0.55, 3, 0.55], vertical_alignment="center")
+            with tn1:
+                st.button("‹", key="trip_prev_btn", on_click=_open_trip, args=(_prev_t,), help=f"Previous: {_prev_t}", **FULL)
+            with tn2:
+                st.markdown(f'<div class="pm-nav"><span>Trip {_ti + 1} of {len(_order)} · swipe left or right</span></div>',
+                            unsafe_allow_html=True)
+            with tn3:
+                st.button("›", key="trip_next_btn", on_click=_open_trip, args=(_next_t,), help=f"Next: {_next_t}", **FULL)
 
         if not trip_tx.empty:
             t_sum = float(trip_tx["amount"].sum())
@@ -6273,28 +6594,7 @@ elif active_tab == "Trips":
                     st.rerun()
 
         if defined_trips:
-            cards = []
-            for t_name in defined_trips:
-                t_tx = expenses_df[expenses_df["trip_name"] == t_name] if not expenses_df.empty else pd.DataFrame()
-                if not t_tx.empty:
-                    d_min, d_max = str(t_tx["date"].min()), str(t_tx["date"].max())
-                else:
-                    meta_m = trips_meta_df[trips_meta_df["name"].astype(str) == t_name]
-                    d_min = str(meta_m.iloc[0]["start_date"]) if not meta_m.empty else ""
-                    d_max = str(meta_m.iloc[0]["end_date"]) if not meta_m.empty else ""
-                cards.append({
-                    "name": t_name,
-                    "date_lbl": f"{fmt_short_date(d_min)} → {fmt_short_date(d_max)}" if (d_min and d_max) else "No dates",
-                    "sort_date": d_max or d_min or "0000-00-00",
-                    "count": len(t_tx),
-                    "cost": float(t_tx["amount"].sum()) if not t_tx.empty else 0.0,
-                })
-            cards.sort(key=lambda x: x["sort_date"], reverse=True)
-
-            def _open_trip(name):
-                st.session_state["selected_trip_view"] = name
-                st.session_state["open_trip_category"] = None
-
+            cards = _trip_cards()
             for i_row, t_info in enumerate(cards):
                 with st.container():
                     marker("tap-card")
@@ -6570,14 +6870,23 @@ elif active_tab == "Analytics":
             p_exp = proj["exp_sum"] if show_exp_bars else 0.0
             p_inc = proj["inc_sum"] if show_inc_line else 0.0
             p_net = p_inc - p_exp - proj["sav_sum"]
-            st.caption(
-                f"**Avg/mo:** Exp ₪{proj['exp_avg']:,.0f} ± ₪{proj['exp_err_m']:,.0f}"
-                + (f" • Inc ₪{proj['inc_avg']:,.0f} ± ₪{proj['inc_err_m']:,.0f}" if show_inc_line else "")
-                + (f" • Sav ₪{proj_msav:,.0f}" if proj_msav > 0 else "")
-                + f"  |  **{proj_months}m Proj:** Exp ₪{p_exp:,.0f}"
-                + (f" • Inc ₪{p_inc:,.0f}" if show_inc_line else "")
-                + f" • Net {fmt_ils(p_net, signed=True)}"
-            )
+            avg_cells = [("Expenses", f"₪{proj['exp_avg']:,.0f}", f"± ₪{proj['exp_err_m']:,.0f}", "")]
+            if show_inc_line:
+                avg_cells.append(("Income", f"₪{proj['inc_avg']:,.0f}", f"± ₪{proj['inc_err_m']:,.0f}", ""))
+            if proj_msav > 0:
+                avg_cells.append(("Savings", f"₪{proj_msav:,.0f}", "planned", ""))
+            tot_cells = [("Expenses", f"₪{p_exp:,.0f}", "", "")]
+            if show_inc_line:
+                tot_cells.append(("Income", f"₪{p_inc:,.0f}", "", ""))
+            tot_cells.append(("Net", fmt_ils(p_net, signed=True), "", "pos" if p_net >= 0 else "neg"))
+
+            def _ps_row(title, cells):
+                return (f'<div class="ps-title">{title}</div><div class="ps-grid">'
+                        + "".join(f'<div class="ps-cell"><div class="ps-lbl">{a}</div><div class="ps-val {c}">{b}</div>'
+                                  + (f'<div class="ps-sub">{d}</div>' if d else "") + "</div>" for a, b, d, c in cells)
+                        + "</div>")
+            st.markdown('<div class="ps-box">' + _ps_row("Average per month", avg_cells)
+                        + _ps_row(f"Next {proj_months} months in total", tot_cells) + "</div>", unsafe_allow_html=True)
             a1, a2 = st.columns(2)
             with a1:
                 st.slider("Months Ahead", 1, 36, value=proj_months, step=1, key="_w_an_proj_months",
