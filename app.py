@@ -30,7 +30,7 @@ import streamlit.components.v1 as components
 # ==============================================================================
 # 0. VERSION
 # ==============================================================================
-APP_VERSION = "40.0"
+APP_VERSION = "40.1"
 APP_BUILD_DATE = "2026-12-03"
 
 # ==============================================================================
@@ -918,7 +918,15 @@ div[data-testid="stHorizontalBlock"]:has(.pg-size-marker) { gap: 0.25rem !import
 .goal-tips { margin-top: 8px; background: rgba(245, 158, 11, 0.10); border: 1px solid rgba(245, 158, 11, 0.40); border-radius: 10px; padding: 7px 9px; font-size: 0.76rem; line-height: 1.35; }
 .goal-tips ol { margin: 4px 0 0 18px; padding: 0; }
 .goal-tips li { margin-bottom: 3px; }
-div[data-testid="stHorizontalBlock"]:has(.goal-ctrl-marker) { margin-top: -2px !important; margin-bottom: 10px !important; }
+/* An open goal card continues below into a bottom bar with priority / edit / delete */
+.goal-card.goal-open { border-bottom-left-radius: 0; border-bottom-right-radius: 0; margin-bottom: 0; }
+BLK(goal-open-wrap) { margin-bottom: 0 !important; }
+.stApp div[class*="st-key-goal_ctrl_"] {
+    margin-top: 0 !important; margin-bottom: -6px !important;
+    background: var(--bg-card); border: 1px solid var(--border-col); border-top: 1px dashed var(--border-col);
+    border-left-width: 4px; border-radius: 0 0 14px 14px; padding: 8px 10px 9px 12px; box-sizing: border-box;
+}
+.stApp div[class*="st-key-goal_ctrl_"] button p { font-size: 0.8rem !important; white-space: nowrap; }
 
 .prio-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; vertical-align: 1px; }
 /* Goals "i" popup: a normal-size card with amber numbers outside it, joined by leader lines */
@@ -2590,7 +2598,7 @@ def goal_card_html(d, badges=False):
 
     gap_l, gap_v = d["gap"]
     return squash_html(f"""
-    <div class="ft-card goal-card" style="border-left-color:{d['col']};">
+    <div class="ft-card goal-card{' goal-open' if d.get('open') else ''}" style="border-left-color:{d['col']};">
         <div class="goal-top">
             <div class="goal-info">
                 <div class="goal-sub"{b(1)}><span class="prio-dot" style="background:{d['p_col']};"></span><span style="color:{d['p_col']} !important;">{d['priority']}</span> · Due {d['due_lbl']} · {d['time_lbl']}</div>
@@ -2636,53 +2644,112 @@ def _normalize_merchant(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
-_CADENCES = [
-    ("Monthly", 26, 35),
-    ("Every 2 months", 55, 66),
-    ("Quarterly", 84, 98),
-    ("Yearly", 350, 380),
-]
+# Everyday spending repeats at the same shops but isn't a bill, so it never counts as recurring.
+REC_EXCLUDED_CATEGORIES = {
+    "Dining & Entertainment",
+    "Groceries & Household Food",
+    "Retail, Clothing & Home",
+    "IDF Canteens (Kaveret)",
+}
+# Bills: the same merchant charging again is enough, even when the amount moves a lot (electricity, water, tuition).
+REC_BILL_CATEGORIES = {
+    "Housing & Utilities",
+    "Education & Academics",
+}
+# Every other category counts only when the amounts are steady (subscriptions, insurance, phone plans, loans).
+
+# Cafés and canteens filed under another category (e.g. a college cafeteria under Education) are everyday spending too
+_REC_CAFE_WORDS = {"קפה", "קפיטריה", "קפטריה", "מזנון", "cafe", "coffee", "cafeteria", "canteen"}
+
+# Words that say nothing about who the merchant is, so they don't decide whether two names match
+_REC_NAME_STOPWORDS = {
+    "חב", "חברת", "חברה", "בע", "בעמ", "מ", "ישראל", "לישראל", "בישראל", "סניף", "תשלום", "תשלומים", "הוראת", "קבע",
+    "ltd", "inc", "llc", "co", "com", "www", "il", "the", "of", "and", "israel", "payment", "paypal", "pp", "sq",
+    "google", "apple", "amazon", "online", "store", "shop", "market", "services", "service",
+}
+
+
+def _rec_name_tokens(key):
+    """The meaningful words of a normalized merchant name; a leading Hebrew 'ה' (the) is dropped from long words."""
+    out = set()
+    for t in str(key).split():
+        if len(t) >= 5 and t[0] == "ה" and "֐" <= t[1] <= "׿":
+            t = t[1:]
+        if len(t) >= 2 and t not in _REC_NAME_STOPWORDS:
+            out.add(t)
+    return frozenset(out)
+
+
+def _group_similar_merchants(keys_by_cat):
+    """Maps each merchant key to a group key. Within one category, names group together when they are the same,
+    or when every meaningful word of one name also appears in the other
+    (e.g. "חברת החשמל לישראל בע" and "חב' חשמל דן חשבונות")."""
+    group = {}
+    for cat, keys in keys_by_cat.items():
+        toks = {k: _rec_name_tokens(k) for k in keys}
+        parent = {k: k for k in keys}
+
+        def find(k):
+            while parent[k] != k:
+                parent[k] = parent[parent[k]]
+                k = parent[k]
+            return k
+
+        ks = sorted(keys)
+        for i, a in enumerate(ks):
+            for b in ks[i + 1:]:
+                ta, tb = toks[a], toks[b]
+                if ta and tb and (ta <= tb or tb <= ta):
+                    parent[find(a)] = find(b)
+        for k in keys:
+            group[(cat, k)] = find(k)
+    return group
 
 
 def detect_recurring_charges(exp_df, ref_date=None):
-    """Finds merchants charged on a regular cadence with a stable amount (subscriptions, rent, insurance, etc.)."""
-    cols = ["key", "name", "category", "cadence", "gap_days", "typical", "monthly_equiv", "count", "first", "last", "next", "active", "txs"]
+    """Finds bills and subscriptions: the same merchant (or a similar name) charged again and again, however far apart.
+    Everyday spending (dining, groceries, shopping, canteens) is left out. Outside the bill categories the amounts must be steady."""
+    cols = ["key", "name", "category", "gap_days", "typical", "monthly_equiv", "count", "first", "last", "next", "active", "txs"]
     if exp_df is None or exp_df.empty:
         return pd.DataFrame(columns=cols)
-    df = exp_df[(exp_df["is_savings"] == 0) & exp_df["date_dt"].notna()].copy()
+    df = exp_df[(exp_df["is_savings"] == 0) & exp_df["date_dt"].notna() & (exp_df["amount"].astype(float) > 0)].copy()
+    df = df[~df["category"].isin(REC_EXCLUDED_CATEGORIES)]
     if df.empty:
         return pd.DataFrame(columns=cols)
     df["mkey"] = df["original_merchant"].where(df["original_merchant"].astype(str).str.strip() != "", df["description"]).map(_normalize_merchant)
+    df = df[(df["mkey"] != "") & ~df["mkey"].map(lambda k: bool(set(k.split()) & _REC_CAFE_WORDS))]
+    if df.empty:
+        return pd.DataFrame(columns=cols)
+    # Each merchant belongs to the category most of its charges have
+    mcat = df.groupby("mkey")["category"].agg(lambda s: s.mode().iat[0] if not s.mode().empty else "")
+    keys_by_cat = {}
+    for k, c in mcat.items():
+        keys_by_cat.setdefault(c, []).append(k)
+    gmap = _group_similar_merchants(keys_by_cat)
+    df["gkey"] = [gmap[(mcat[k], k)] for k in df["mkey"]]
+    df["gcat"] = df["mkey"].map(mcat)
     ref = pd.Timestamp(ref_date) if ref_date is not None else df["date_dt"].max()
     out = []
-    for key, g in df.groupby("mkey"):
-        if not key or len(g) < 3 or g["ym"].nunique() < 3:
+    for (gkey, cat), g in df.groupby(["gkey", "gcat"]):
+        if len(g) < 3 or g["ym"].nunique() < 3:
             continue
         g = g.sort_values("date_dt")
-        dates = g["date_dt"].drop_duplicates()
-        gaps = dates.diff().dt.days.dropna()
-        if len(gaps) < 2:
-            continue
-        med_gap = float(gaps.median())
-        cadence = next((name for name, lo, hi in _CADENCES if lo <= med_gap <= hi), None)
-        if cadence is None:
-            continue
-        regular_share = float(((gaps - med_gap).abs() <= med_gap * 0.4).mean())
-        if regular_share < 0.6:
-            continue
         amounts = g["amount"].astype(float)
         med_amt = float(amounts.median())
-        if med_amt <= 0:
+        if cat not in REC_BILL_CATEGORIES:
+            mad = float((amounts - med_amt).abs().median())
+            if mad > max(0.2 * med_amt, 5.0):
+                continue
+        dates = g["date_dt"].drop_duplicates()
+        gaps = dates.diff().dt.days.dropna()
+        if gaps.empty:
             continue
-        mad = float((amounts - med_amt).abs().median())
-        if mad > max(0.2 * med_amt, 5.0):
-            continue
+        med_gap = max(1.0, float(gaps.median()))
         last = dates.max()
         out.append({
-            "key": key,
+            "key": f"{cat}|{gkey}",
             "name": str(g.iloc[-1]["description"]),
-            "category": str(g["category"].mode().iat[0]) if not g["category"].mode().empty else "",
-            "cadence": cadence,
+            "category": cat,
             "gap_days": med_gap,
             "typical": med_amt,
             "monthly_equiv": med_amt * 30.4375 / med_gap,
@@ -4271,9 +4338,8 @@ def open_goal_info_popup():
     st.markdown(
         '<div class="gi-list">' + "".join(
             f'<div class="gi-row"><span class="gi-n">{i}</span><div><b>{t}</b><br>{d}</div></div>' for i, (t, d) in enumerate(items, start=1)
-        ) + '<div class="gi-row"><span class="gi-n gi-plain">·</span><div><b>Tap the card</b><br>On a goal that is short of its target, '
-            'tapping the card shows the quickest ways to close the gap.</div></div>'
-            '<div class="gi-row"><span class="gi-n gi-plain">·</span><div><b>Below the card</b><br>Change the priority, edit the goal, or delete it.</div></div></div>',
+        ) + '<div class="gi-row"><span class="gi-n gi-plain">·</span><div><b>Tap the card</b><br>Opens it. A goal short of its target shows the quickest ways to close the gap; '
+            'at the bottom you can change the priority, edit the goal or delete it. Tap again to close.</div></div></div>',
         unsafe_allow_html=True,
     )
     st.caption("Projections use the months, categories and error-bar setting chosen in Analytics → Projection.")
@@ -6729,33 +6795,40 @@ elif active_tab == "Goals":
                     tips_html = '<div class="goal-tips"><b>Ways to reach it</b><ol>' + "".join(f"<li>{t}</li>" for t in tips) + "</ol></div>"
                 elif r["met"]:
                     tips_html = '<div class="goal-tips" style="background:rgba(16,185,129,0.10);border-color:rgba(16,185,129,0.4);">This goal is funded on time. No changes needed.</div>'
-            tap_hint = "" if is_open else ('<div class="goal-meta goal-hint">Tap for ways to reach it ▾</div>' if not r["met"] else "")
+            # Every card opens on tap; the open card shows its tips and, at its bottom, priority / edit / delete
+            tap_hint = "" if is_open else '<div class="goal-meta goal-hint">Tap for details ▾</div>'
 
             goal_box = st.container()
-            goal_box.markdown('<div class="ft-marker tap-card"></div>', unsafe_allow_html=True)
+            goal_box.markdown(
+                '<div class="ft-marker tap-card' + (' goal-open-wrap' if is_open else '') + '"></div>'
+                + (f'<style>.st-key-goal_ctrl_{g["id"]} {{ border-left-color: {col} !important; }}</style>' if is_open else ''),
+                unsafe_allow_html=True,
+            )
             goal_box.markdown(goal_card_html({
                 "col": col, "p_col": p_col, "priority": g["priority"], "due_lbl": f"{g['due_date']:%d/%m/%y}",
                 "time_lbl": time_lbl, "name": g["name"], "target": g["target"], "s_bg": s_bg, "s_fg": s_fg,
                 "status": status, "conf": conf, "eta_lbl": eta_lbl, "fill_pct": fill_pct,
                 "filled_now": alloc_now.get(g["name"], 0), "free_at_due": r["available"], "gap": gap_lbl,
-                "tap_hint": tap_hint, "tips_html": tips_html,
+                "tap_hint": tap_hint, "tips_html": tips_html, "open": is_open,
             }), unsafe_allow_html=True)
             goal_box.button(" ", key=f"goal_tap_{g['id']}", on_click=_toggle_goal_open, args=(g["name"],), **FULL)
-            c1, c2, c3 = st.columns([2.4, 0.8, 0.8], vertical_alignment="center")
-            with c1:
-                marker("goal-ctrl-marker")
-                wkey = f"goal_prio_{g['id']}_{hashlib.md5(g['name'].encode('utf-8')).hexdigest()[:8]}_{g['priority']}"
-                mobile_selectbox(
-                    "Priority", options=GOAL_PRIORITIES, index=GOAL_PRIORITIES.index(g["priority"]),
-                    format_func=lambda p: f"{p} priority", label_visibility="collapsed",
-                    key=wkey, on_change=_set_goal_priority, args=(g["name"], wkey, g["target"], g["due_str"]),
-                )
-            with c2:
-                if st.button("✏️", key=f"edit_goal_btn_{g['id']}", help=f"Edit {g['name']}", **FULL):
-                    open_edit_goal_popup(g)
-            with c3:
-                if st.button("🗑️", key=f"del_goal_btn_{g['id']}", help=f"Delete {g['name']}", **FULL):
-                    open_delete_goal_confirm_popup(g["name"])
+            if is_open:
+                with st.container(key=f"goal_ctrl_{g['id']}"):
+                    c1, c2, c3 = st.columns([1.7, 1, 1], vertical_alignment="center")
+                    with c1:
+                        marker("goal-ctrl-marker")
+                        wkey = f"goal_prio_{g['id']}_{hashlib.md5(g['name'].encode('utf-8')).hexdigest()[:8]}_{g['priority']}"
+                        mobile_selectbox(
+                            "Priority", options=GOAL_PRIORITIES, index=GOAL_PRIORITIES.index(g["priority"]),
+                            format_func=lambda p: f"{p} priority", label_visibility="collapsed",
+                            key=wkey, on_change=_set_goal_priority, args=(g["name"], wkey, g["target"], g["due_str"]),
+                        )
+                    with c2:
+                        if st.button("✏️ Edit", key=f"edit_goal_btn_{g['id']}", help=f"Edit {g['name']}", **FULL):
+                            open_edit_goal_popup(g)
+                    with c3:
+                        if st.button("🗑️ Delete", key=f"del_goal_btn_{g['id']}", help=f"Delete {g['name']}", **FULL):
+                            open_delete_goal_confirm_popup(g["name"])
 
 
 # ----------------- BUDGETS -----------------
@@ -6904,10 +6977,11 @@ elif active_tab == "Budgets":
 # ----------------- RECURRING -----------------
 elif active_tab == "Recurring":
     st.markdown("##### Recurring Charges & Subscriptions")
-    st.caption("Merchants charged on a regular schedule with a steady amount (3+ charges). Tap one to see all its charges.")
+    st.caption("Bills and subscriptions: the same merchant, or a similar name, charged 3+ times in different months, "
+               "however far apart. Dining, groceries, shopping and canteens are left out. Tap one to see all its charges.")
     rec_df = detect_recurring_charges(expenses_df)
     if rec_df.empty:
-        st.info("No recurring charges detected yet. OKwallet needs at least 3 charges from the same merchant on a regular schedule.")
+        st.info("No recurring charges detected yet. OKwallet needs at least 3 charges from the same merchant in different months.")
     else:
         active_rec = rec_df[rec_df["active"]]
         ended_rec = rec_df[~rec_df["active"]]
@@ -6938,14 +7012,15 @@ elif active_tab == "Recurring":
                 icon, ccol = get_cat_icon_color(r["category"])
                 clean_name = re.sub(r"\s*\(#.*?#\)", "", str(r["name"])).strip()
                 next_lbl = f"next ~{r['next']:%d/%m/%y}" if r["active"] else f"last {r['last']:%d/%m/%y}"
-                eq = f"≈₪{r['monthly_equiv']:,.0f}/mo" if r["cadence"] != "Monthly" else ""
+                # Bills that are not monthly (or vary) also show what they cost per month
+                eq = f"≈₪{r['monthly_equiv']:,.0f}/mo" if abs(r["monthly_equiv"] - r["typical"]) > 0.1 * r["typical"] else ""
                 with st.container():
                     marker("tap-card")
                     st.markdown(
                         f'<div class="ft-card rec-card" style="border-left:4px solid {ccol};">'
                         f'<div class="tx-icon">{icon}</div>'
                         f'<div class="rec-main"><div class="rec-name">{esc(clean_name)}</div>'
-                        f'<div class="tx-meta">{r["cadence"]} • {next_lbl} • {r["count"]} charges</div></div>'
+                        f'<div class="tx-meta">{next_lbl} • {r["count"]} charges</div></div>'
                         f'<div class="rec-right"><div class="rec-amt">₪{r["typical"]:,.0f}</div><div class="ft-sub">{eq}</div></div>'
                         f'<div class="rec-chev">{"▾" if r["key"] in opened else "▸"}</div></div>',
                         unsafe_allow_html=True,
