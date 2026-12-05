@@ -30,7 +30,7 @@ import streamlit.components.v1 as components
 # ==============================================================================
 # 0. VERSION
 # ==============================================================================
-APP_VERSION = "44.0"
+APP_VERSION = "45.0"
 APP_BUILD_DATE = "2026-12-05"
 
 # Web3Forms access key for "Add a suggestion" (web3forms.com). It can only send mail to the
@@ -39,6 +39,14 @@ WEB3FORMS_KEY = "81bccb79-37cc-4d2d-9a38-172a73d60904"
 
 # Short update history for the "What's new" pop-up (newest first). Full details: CHANGELOG.md.
 WHATS_NEW = [
+    ("45.0", "2026-12-05", [
+        "Hever orders PDFs saved with \"Microsoft Print to PDF\" can now be read. Each Hever charge is renamed to the first 30 letters of its item.",
+        "Edit a transaction's name, date, amount and currency. For a foreign currency, enter the exchange rate; USD and EUR rates are filled in for you.",
+        "Swiping between months or trips now drags the next card in with your finger.",
+        "Drop-downs open with their animation every time, and fold back up when closed.",
+        "Pinch-zoom is off inside the app.",
+        "Goals info: the numbers in the list are black on amber in dark mode too.",
+    ]),
     ("44.0", "2026-12-05", [
         "New \"What's new\" window: opens once after each update, and any time from the version button at the bottom of the menu.",
         "New \"Add a suggestion\" button in the menu: write an idea for a future update and send it to the developer.",
@@ -290,6 +298,9 @@ UPDATES_SCHEMA = {
         "tx_fingerprint", "tx_type", "tx_id", "date", "original_merchant",
         "amount", "payment_method", "category", "is_savings",
         "savings_account", "savings_type", "trip_name", "updated_at",
+        # your own changes to the transaction itself (empty = unchanged): name, date, amount in ₪,
+        # and for a foreign-currency amount the currency, the amount in that currency and the rate used
+        "edit_name", "edit_date", "edit_amount", "edit_currency", "edit_orig_amount", "edit_fx_rate",
     ],
     "Custom_Rules": [
         "id", "merchant_pattern", "assigned_category", "is_savings", "savings_account", "savings_type",
@@ -423,6 +434,9 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], 
     background-color: var(--bg-main) !important;
     color: var(--text-main) !important;
 }
+/* No zooming: scrolling only (no pinch or double-tap zoom). Inputs stay 16px+ so the iPhone doesn't zoom on focus. */
+html, body, .stApp { touch-action: pan-x pan-y; }
+@supports (-webkit-touch-callout: none) { input, textarea, select { font-size: max(16px, 1em) !important; } }
 /* Bottom dead zone: phones draw their own buttons (back / home / gesture bar) over the bottom of an installed
    web app. Keep everything clear of it: the phone reports the height; installed, assume at least 48px. */
 :root { --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px); }
@@ -1130,6 +1144,8 @@ BLK(goal-open-wrap) { margin-bottom: 0 !important; }
 .gi-list { display: flex; flex-direction: column; gap: 7px; margin: 2px 0 10px 0; font-size: 0.78rem; line-height: 1.35; }
 .gi-row { display: flex; gap: 8px; align-items: flex-start; }
 .gi-row .gi-n { flex-shrink: 0; margin-top: 1px; }
+/* Numbers stay black on amber in dark mode too (beats the dialog-wide light text colour) */
+div[data-testid="stDialog"] [role="dialog"] span.gi-n:not(.gi-plain), .stApp span.gi-n:not(.gi-plain) { color: #111111 !important; }
 /* Section title with a small round "i" button right after it */
 BLK(title-row) { flex-direction: row !important; align-items: center !important; gap: 8px !important; }
 BLK(title-row) > div[data-testid="stElementContainer"] { width: auto !important; flex: 0 0 auto !important; }
@@ -1221,8 +1237,18 @@ div[class*="st-key-trip_jump_"] {
 .pm-cats > .pm-cat:nth-child(7), .rec-tx-list > .rec-tx:nth-child(7) { animation-delay: 0.18s; }
 .pm-cats > .pm-cat:nth-child(8), .rec-tx-list > .rec-tx:nth-child(8) { animation-delay: 0.21s; }
 .pm-cats > .pm-cat:nth-child(n+9), .rec-tx-list > .rec-tx:nth-child(n+9) { animation-delay: 0.24s; }
-/* Swipe slides: the moving block is clipped so it never pushes the page sideways */
-div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] .ft-swipe-zone) { will-change: transform; }
+/* Swipe carousel: the neighbouring cards sit just outside the zone on both sides and move in with it */
+div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] .ft-swipe-zone) { position: relative; will-change: transform; }
+*:has(> div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] .ft-swipe-zone)) { overflow-x: clip; }
+div[data-testid="stElementContainer"]:has(> div[data-testid="stMarkdown"] .ft-peeks) {
+    position: absolute !important; top: 0; left: 0; right: 0; height: 0 !important; min-height: 0 !important;
+    margin: 0 !important; padding: 0 !important; overflow: visible !important; pointer-events: none;
+}
+div[data-testid="stElementContainer"]:has(> div[data-testid="stMarkdown"] .ft-peeks) * { pointer-events: none; }
+.ft-peek { position: absolute; top: 0; width: 100%; }
+.ft-peek-prev { right: calc(100% + 16px); }
+.ft-peek-next { left: calc(100% + 16px); }
+.ft-peek-nav { min-height: 2.3rem; display: flex; flex-direction: column; justify-content: center; margin-bottom: 0.6rem; }
 @media (prefers-reduced-motion: reduce) {
     [data-testid="stExpanderDetails"], div[class*="st-key-goal_ctrl_"], div[class*="st-key-ds_ctrl_"], .goal-tips, .rec-tx-list,
     .pm-cats > .pm-cat, .rec-tx-list > .rec-tx, .goal-tips li, div[class*="st-key-trip_jump_"] { animation: none !important; }
@@ -1281,7 +1307,7 @@ def inject_theme_css(dark_mode: bool):
 
 # Helper code is installed ONCE into the main page (not the iframe), so its listeners survive the
 # iframe being replaced on every Streamlit rerun. Each rerun only updates the theme and re-runs the hooks.
-_UX_CORE_VERSION = "42.0-1"
+_UX_CORE_VERSION = "45.0-4"
 _UX_CORE_JS = r"""
 (function() {
     const win = window;
@@ -1567,16 +1593,19 @@ _UX_CORE_JS = r"""
             const z = (!sw.drawer && sw.ok) ? zoneFor(t) : null;
             sw.zone = z ? z.mk : null;
             sw.zoneEl = z ? z.el : null;
+            sw.dragging = false;
             sw.x = e.touches[0].clientX; sw.y = e.touches[0].clientY; sw.t = Date.now();
         }, { passive: true, capture: true });
         doc.addEventListener('touchmove', function(e) {
             if (sw.ok && sw.zoneEl && e.touches.length === 1) {
                 const zdx = e.touches[0].clientX - sw.x, zdy = e.touches[0].clientY - sw.y;
-                if (Math.abs(zdx) > 10 && Math.abs(zdx) > Math.abs(zdy)) {
+                if (win.__ftSlide) return;
+                if (sw.dragging || (Math.abs(zdx) > 10 && Math.abs(zdx) > Math.abs(zdy))) {
+                    sw.dragging = true;
+                    const has = sw.zoneEl.querySelector(zdx < 0 ? '.ft-peek-next' : '.ft-peek-prev');
                     sw.zoneEl.dataset.ftSlide = '1';
                     sw.zoneEl.style.setProperty('transition', 'none', 'important');
-                    sw.zoneEl.style.setProperty('transform', 'translateX(' + (zdx * 0.85) + 'px)', 'important');
-                    sw.zoneEl.style.setProperty('opacity', String(Math.max(0.35, 1 - Math.abs(zdx) / 420)), 'important');
+                    sw.zoneEl.style.setProperty('transform', 'translateX(' + (has ? zdx : zdx * 0.25) + 'px)', 'important');
                 }
                 return;
             }
@@ -1599,10 +1628,12 @@ _UX_CORE_JS = r"""
             const cc = e.changedTouches && e.changedTouches[0];
             const zdx = cc ? cc.clientX - sw.x : 0, zdy = cc ? cc.clientY - sw.y : 0;
             const zHoriz = Math.abs(zdx) >= 50 && Math.abs(zdx) > Math.abs(zdy) * 1.4 && (Date.now() - sw.t) < 900;
-            if (zoneEl && !zHoriz) {
-                zoneEl.style.setProperty('transition', 'transform 0.2s ease-out, opacity 0.2s ease-out', 'important');
+            // Past the middle counts too, even when the finger moved slowly
+            const farEnough = zoneEl && Math.abs(zdx) > zoneEl.offsetWidth * 0.4 && Math.abs(zdx) > Math.abs(zdy);
+            const zGo = zHoriz || farEnough;
+            if (zoneEl && !zGo && !win.__ftSlide) {
+                zoneEl.style.setProperty('transition', 'transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)', 'important');
                 zoneEl.style.removeProperty('transform');
-                zoneEl.style.removeProperty('opacity');
                 win.setTimeout(function() { if (!win.__ftSlide) { zoneEl.style.removeProperty('transition'); delete zoneEl.dataset.ftSlide; } }, 260);
             }
             if (!c) { if (drawer) drawer.style.removeProperty('transform'); return; }
@@ -1617,15 +1648,14 @@ _UX_CORE_JS = r"""
                 } else {
                     drawer.style.removeProperty('transform');
                 }
-            } else if (horiz && zone) {
+            } else if ((horiz || (zoneEl && zGo)) && zone) {
                 const k = dx < 0 ? zone.getAttribute('data-next') : zone.getAttribute('data-prev');
                 const b = k ? doc.querySelector('.st-key-' + k + ' button') : null;
-                if (b && !b.disabled) {
+                if (b && !b.disabled && !win.__ftSlide) {
                     b.click();
-                } else if (zoneEl) {
-                    zoneEl.style.setProperty('transition', 'transform 0.2s ease-out, opacity 0.2s ease-out', 'important');
+                } else if (zoneEl && !win.__ftSlide) {
+                    zoneEl.style.setProperty('transition', 'transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)', 'important');
                     zoneEl.style.removeProperty('transform');
-                    zoneEl.style.removeProperty('opacity');
                 }
             } else if (horiz && dx < 0) {
                 clickKey('menu_btn');
@@ -1645,36 +1675,62 @@ _UX_CORE_JS = r"""
         ['transition', 'transform', 'opacity'].forEach(function(p) { el.style.removeProperty(p); });
         delete el.dataset.ftSlide;
     };
+    // The strip finishes moving so the neighbour card sits where the old one was; when the server has drawn
+    // that card for real, the strip snaps back to 0 in the same frame, so nothing visibly changes.
+    const realCard = function(blk, id) {
+        if (!blk || !id) return null;
+        const els = blk.querySelectorAll('[data-ftid]');
+        for (let i = 0; i < els.length; i++) {
+            if (els[i].getAttribute('data-ftid') === id && !els[i].closest('.ft-peeks')) return els[i];
+        }
+        return null;
+    };
+    const finishSlide = function(sl, blk, fade) {
+        if (win.__ftSlide !== sl) return;
+        win.__ftSlide = null;
+        if (sl.obs) sl.obs.disconnect();
+        const el = blk || sl.blk;
+        if (!el) return;
+        el.style.setProperty('transition', 'none', 'important');
+        el.style.removeProperty('transform');
+        if (fade) {
+            el.style.setProperty('opacity', '0', 'important');
+            void el.offsetWidth;
+            el.style.setProperty('transition', 'opacity 0.2s ease-out', 'important');
+            el.style.removeProperty('opacity');
+            win.setTimeout(function() { clearSlide(el); }, 240);
+        } else {
+            void el.offsetWidth;
+            clearSlide(el);
+        }
+    };
     win.__ftSlideCheck = function() {
         const sl = win.__ftSlide;
         if (!sl) return;
-        const mk = zoneMarkerFor(sl.key);
-        const blk = zoneBlock(mk);
-        const timedOut = Date.now() - sl.t > 3000;
-        if (!blk || timedOut) {
-            clearSlide(blk || sl.blk);
-            win.__ftSlide = null;
-            return;
+        const blk = zoneBlock(zoneMarkerFor(sl.key));
+        const ready = realCard(blk, sl.target);
+        if (ready) {
+            const left = sl.moveMs - (Date.now() - sl.t);
+            if (left > 30 && blk === sl.blk) {
+                // The new card came while the strip was still moving: carry on from where it is, now drawn at 0
+                win.__ftSlide = null;
+                if (sl.obs) sl.obs.disconnect();
+                const cur = new DOMMatrix(win.getComputedStyle(blk).transform).m41;
+                blk.style.setProperty('transition', 'none', 'important');
+                blk.style.setProperty('transform', 'translateX(' + (cur - sl.dist) + 'px)', 'important');
+                void blk.offsetWidth;
+                blk.style.setProperty('transition', 'transform ' + left + 'ms cubic-bezier(0.2, 0.7, 0.3, 1)', 'important');
+                blk.style.setProperty('transform', 'translateX(0px)', 'important');
+                win.setTimeout(function() { if (!win.__ftSlide) clearSlide(blk); }, left + 40);
+                return;
+            }
+            finishSlide(sl, blk, false);
+        } else if (Date.now() - sl.t > 4000 || (!blk && Date.now() - sl.t > 600)) {
+            finishSlide(sl, blk, true);
         }
-        if (blk.textContent === sl.snap || sl.inProgress) return;
-        sl.inProgress = true;
-        // Let the rest of the new content arrive, then bring it in from the opposite side
-        win.setTimeout(function() {
-            const b2 = zoneBlock(zoneMarkerFor(sl.key)) || blk;
-            b2.dataset.ftSlide = '1';
-            b2.style.setProperty('transition', 'none', 'important');
-            b2.style.setProperty('transform', 'translateX(' + (-sl.dir * 55) + '%)', 'important');
-            b2.style.setProperty('opacity', '0', 'important');
-            void b2.offsetWidth;
-            b2.style.setProperty('transition', 'transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s ease-out', 'important');
-            b2.style.setProperty('transform', 'translateX(0)', 'important');
-            b2.style.setProperty('opacity', '1', 'important');
-            win.setTimeout(function() { clearSlide(b2); }, 320);
-            win.__ftSlide = null;
-        }, Math.max(50, 200 - (Date.now() - sl.t)));
     };
-    if (!win.__ftSlideBound) {
-        win.__ftSlideBound = true;
+    if (!win.__ftSlideBound3) {
+        win.__ftSlideBound3 = true;
         doc.addEventListener('click', function(e) {
             const btn = e.target && e.target.closest ? e.target.closest('button') : null;
             if (!btn || btn.disabled) return;
@@ -1686,12 +1742,114 @@ _UX_CORE_JS = r"""
             const mk = zoneMarkerFor(key);
             const blk = zoneBlock(mk);
             if (!blk) return;
-            const dir = mk.getAttribute('data-next') === key ? -1 : 1;   // next: content leaves to the left
-            win.__ftSlide = { key: key, dir: dir, snap: blk.textContent, t: Date.now(), blk: blk };
+            const dir = mk.getAttribute('data-next') === key ? -1 : 1;   // next: the strip moves left
+            const peek = blk.querySelector(dir < 0 ? '.ft-peek-next' : '.ft-peek-prev');
+            if (!peek) return;
+            const sl = { key: key, target: peek.getAttribute('data-target'), t: Date.now(), blk: blk, moveMs: 250, dist: dir * (blk.offsetWidth + 16) };
+            win.__ftSlide = sl;
             blk.dataset.ftSlide = '1';
-            blk.style.setProperty('transition', 'transform 0.18s cubic-bezier(0.4, 0, 1, 1), opacity 0.18s ease-in', 'important');
-            blk.style.setProperty('transform', 'translateX(' + (dir * 105) + '%)', 'important');
-            blk.style.setProperty('opacity', '0', 'important');
+            blk.style.setProperty('transition', 'transform 0.25s cubic-bezier(0.2, 0.7, 0.3, 1)', 'important');
+            blk.style.setProperty('transform', 'translateX(' + sl.dist + 'px)', 'important');
+            // Watch every change while the server draws, so the snap back happens the moment the card is there
+            sl.obs = new MutationObserver(function() { win.__ftSlideCheck(); });
+            sl.obs.observe(doc.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-ftid'] });
+            win.setTimeout(function() { win.__ftSlideCheck(); }, 4100);
+        }, true);
+    }
+
+    // 4c. Drop-downs: the drop plays every time something opens, and closing folds it back up first
+    if (!win.__ftDropBound) {
+        win.__ftDropBound = true;
+        const reduced = function() { return win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches; };
+        const ROWS = '[data-testid="stExpanderDetails"] > div > div[data-testid="stVerticalBlock"] > div, .pm-cats > .pm-cat, .rec-tx-list > .rec-tx';
+        const bodyOf = function(det) {
+            return det.querySelector('[data-testid="stExpanderDetails"]') || det.querySelector(':scope > .rec-tx-list') ||
+                   det.querySelector(':scope > :not(summary)');
+        };
+        const replay = function(root) {
+            [root].concat(Array.prototype.slice.call(root.querySelectorAll(ROWS))).forEach(function(el) {
+                el.style.animation = 'none';
+                void el.offsetWidth;
+                el.style.removeProperty('animation');
+            });
+        };
+        const fold = function(els, done0) {
+            let n = els.length, fired = false;
+            const done = function() { if (!fired) { fired = true; done0(); } };
+            if (!n) { done(); return []; }
+            win.setTimeout(done, 260);   // never wait longer than the fold, even if the page skips frames
+            return els.map(function(el) {
+                el.style.overflow = 'hidden';
+                const an = el.animate([
+                    { height: el.offsetHeight + 'px', opacity: 1, transform: 'none' },
+                    { height: '0px', opacity: 0, transform: 'translateY(-6px)', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px' },
+                ], { duration: 200, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
+                an.onfinish = function() { if (--n === 0) done(); };
+                return an;
+            });
+        };
+        doc.addEventListener('click', function(e) {
+            const t = e.target;
+            if (!t || !t.closest) return;
+            // Expanders and the Recurring cards (<details>)
+            const sum = t.closest('summary');
+            const det = sum ? sum.parentElement : null;
+            if (det && det.tagName === 'DETAILS') {
+                if (det.__ftFolding) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+                if (det.__ftPass) { det.__ftPass = false; return; }
+                if (!det.open) {
+                    win.requestAnimationFrame(function() { win.requestAnimationFrame(function() {
+                        const bd = bodyOf(det);
+                        if (bd && det.open) replay(bd);
+                    }); });
+                    return;
+                }
+                const bd = bodyOf(det);
+                if (!bd || reduced()) return;
+                if (det.closest('[data-testid="stExpander"]')) {
+                    // Streamlit shrinks the box itself: fade and lift the content while it does, the opening drop in reverse
+                    bd.style.setProperty('transition', 'opacity 0.2s ease-in, transform 0.2s ease-in', 'important');
+                    bd.style.setProperty('opacity', '0', 'important');
+                    bd.style.setProperty('transform', 'translateY(-6px)', 'important');
+                    const t1 = Date.now();
+                    const back = function() {
+                        if (det.open && Date.now() - t1 < 2500) { win.setTimeout(back, 50); return; }
+                        ['transition', 'opacity', 'transform'].forEach(function(p) { bd.style.removeProperty(p); });
+                    };
+                    win.setTimeout(back, 50);
+                    return;
+                }
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                det.__ftFolding = true;
+                const anims = fold([bd], function() {
+                    det.__ftFolding = false;
+                    det.__ftPass = true;
+                    sum.click();
+                    // Keep it folded until the drop-down has really closed, then tidy up
+                    const t0 = Date.now();
+                    const tidy = function() {
+                        if (det.open && Date.now() - t0 < 1500) { win.setTimeout(tidy, 40); return; }
+                        anims.forEach(function(an) { an.cancel(); });
+                        bd.style.removeProperty('overflow');
+                    };
+                    win.setTimeout(tidy, 40);
+                });
+                return;
+            }
+            // Cards that open on tap (goals, data sources): an open card folds its bar and tips before closing
+            const btn = t.closest('button');
+            if (!btn || btn.__ftPass) { if (btn) btn.__ftPass = false; return; }
+            const card = btn.closest('div[data-testid="stVerticalBlock"]');
+            const mk = card ? card.querySelector(':scope > div[data-testid="stElementContainer"] .tap-card') : null;
+            if (!mk || !(mk.classList.contains('goal-open-wrap') || mk.classList.contains('ds-open-wrap')) || reduced()) return;
+            if (!btn.closest('.stButton') || btn.closest('[class*="st-key-goal_ctrl_"], [class*="st-key-ds_ctrl_"]')) return;
+            const parts = Array.prototype.slice.call(card.querySelectorAll('.goal-tips')).concat(
+                Array.prototype.slice.call(doc.querySelectorAll('div[class*="st-key-goal_ctrl_"], div[class*="st-key-ds_ctrl_"]')));
+            if (!parts.length) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            fold(parts, function() { btn.__ftPass = true; btn.click(); });
         }, true);
     }
 
@@ -1740,6 +1898,23 @@ _UX_BOOT_JS = r"""
         s.textContent = coreSrc;
         doc.head.appendChild(s);
     }
+    // No zooming in the app: pinch, double-tap and the iPhone's zoom-on-focus are all switched off
+    try {
+        if (!win.__ftNoZoom) {
+            win.__ftNoZoom = true;
+            const lock = (d) => {
+                let m = d.querySelector('meta[name="viewport"]');
+                if (!m) { m = d.createElement('meta'); m.name = 'viewport'; d.head.appendChild(m); }
+                m.setAttribute('content', 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
+                ['gesturestart', 'gesturechange', 'gestureend'].forEach((ev) => d.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
+                d.addEventListener('touchmove', (e) => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+                // pan-x pan-y = scrolling only: no pinch zoom and no double-tap zoom, taps stay instant
+                if (d.documentElement) d.documentElement.style.touchAction = 'pan-x pan-y';
+            };
+            lock(doc);
+            try { if (win.top && win.top !== win && win.top.document) lock(win.top.document); } catch (err) {}
+        }
+    } catch (err) {}
     if (win.__ftRunAll) win.__ftRunAll();
     // Keep the screen settings in the address bar without adding back-button steps
     try {
@@ -1960,6 +2135,11 @@ def clean_voucher(val):
 
 def make_tx_fingerprint(row, tx_type="Expense"):
     """Deterministic key for a transaction so user updates persist across re-imports."""
+    # Rows shown in the app carry the key of the imported row, which stays the same after you change
+    # the transaction's name, date or amount
+    fp0 = row.get("_fp", "") if hasattr(row, "get") else ""
+    if isinstance(fp0, str) and fp0.strip():
+        return fp0.strip()
     dt = str(row.get("date", "")).strip()
     amt = round(float(pd.to_numeric(row.get("amount"), errors="coerce") or 0.0), 2)
     if tx_type in ["Expense", "Savings"]:
@@ -2053,7 +2233,22 @@ def read_raw_table(file_obj):
 # ==============================================================================
 # 3A. LIVE FX RATES (ECB via frankfurter) WITH HARDCODED FALLBACK
 # ==============================================================================
-FX_SERIES_START = "2024-01-01"
+# Daily rates for at least the last two years (and back to 2024 for older statements)
+FX_SERIES_START = min("2024-01-01", (datetime.date.today() - datetime.timedelta(days=731)).isoformat())
+FX_CACHE_FILE = "fx_rates_cache.json"   # a saved copy, so the phone app has rates offline too
+
+# The 30 most traded currencies, for entering a foreign-currency amount (code, name)
+TOP_CURRENCIES = [
+    ("ILS", "Israeli shekel"), ("USD", "US dollar"), ("EUR", "Euro"), ("JPY", "Japanese yen"), ("GBP", "British pound"),
+    ("CNY", "Chinese yuan"), ("AUD", "Australian dollar"), ("CAD", "Canadian dollar"), ("CHF", "Swiss franc"),
+    ("HKD", "Hong Kong dollar"), ("SGD", "Singapore dollar"), ("SEK", "Swedish krona"), ("KRW", "South Korean won"),
+    ("NOK", "Norwegian krone"), ("NZD", "New Zealand dollar"), ("INR", "Indian rupee"), ("MXN", "Mexican peso"),
+    ("TWD", "Taiwan dollar"), ("ZAR", "South African rand"), ("BRL", "Brazilian real"), ("DKK", "Danish krone"),
+    ("PLN", "Polish zloty"), ("THB", "Thai baht"), ("TRY", "Turkish lira"), ("CZK", "Czech koruna"),
+    ("HUF", "Hungarian forint"), ("AED", "UAE dirham"), ("SAR", "Saudi riyal"), ("MYR", "Malaysian ringgit"),
+    ("IDR", "Indonesian rupiah"), ("PHP", "Philippine peso"),
+]
+FX_AUTO_CODES = ("USD", "EUR")          # rates downloaded automatically; other currencies are typed in
 _FX_APIS = ("https://api.frankfurter.dev/v1", "https://api.frankfurter.app")
 _FX_TTL_OK = 12 * 3600
 _FX_TTL_FAIL = 10 * 60
@@ -2070,15 +2265,18 @@ def _fetch_fx_series(code):
             ttl = _FX_TTL_OK if dates else _FX_TTL_FAIL
             if now - ts < ttl:
                 return dates, rates
-    if os.environ.get("FINTRACK_OFFLINE_FX"):
-        return (), ()
     dates, rates = (), ()
-    for base in _FX_APIS:
+    for base in (() if os.environ.get("FINTRACK_OFFLINE_FX") else _FX_APIS):
         url = f"{base}/{FX_SERIES_START}..?from={code}&to=ILS"
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "OKwallet-Streamlit-App", "Accept": "application/json"})
-            with urllib.request.urlopen(req, timeout=6) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+            if IN_BROWSER:
+                # the phone app runs in the browser: no sockets, so ask the browser to fetch it
+                from pyodide.http import open_url
+                data = json.loads(open_url(url).read())
+            else:
+                req = urllib.request.Request(url, headers={"User-Agent": "OKwallet-Streamlit-App", "Accept": "application/json"})
+                with urllib.request.urlopen(req, timeout=6) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
             pairs = sorted(
                 (d, float(v["ILS"]))
                 for d, v in (data.get("rates") or {}).items()
@@ -2090,9 +2288,47 @@ def _fetch_fx_series(code):
                 break
         except Exception:
             continue
+    disk = _read_fx_disk()
+    if dates:
+        disk[code] = {"dates": list(dates), "rates": list(rates), "saved": now}
+        try:
+            with open(FX_CACHE_FILE, "w", encoding="utf-8") as fp:
+                json.dump(disk, fp)
+        except Exception:
+            pass
+    elif code in disk and disk[code].get("dates"):
+        # offline: use the last downloaded rates
+        dates, rates = tuple(disk[code]["dates"]), tuple(float(v) for v in disk[code]["rates"])
     with _RES["fx_lock"]:
         cache[code] = (now, dates, rates)
     return dates, rates
+
+
+def _read_fx_disk():
+    try:
+        with open(FX_CACHE_FILE, encoding="utf-8") as fp:
+            d = json.load(fp)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def fx_rate_info(code, date_str):
+    """(rate, how) for 1 unit of `code` in ₪ on that day: how = 'daily' (downloaded rate), 'monthly' (built-in
+    monthly average when offline) or None when the rate must be typed in."""
+    if code == "ILS":
+        return 1.0, "daily"
+    if code not in FX_AUTO_CODES:
+        return None, None
+    ds = str(date_str)[:10]
+    dates, rates = _fetch_fx_series(code)
+    if dates:
+        idx = bisect_right(dates, ds) - 1
+        return float(rates[max(0, idx)]), "daily"
+    table = HISTORICAL_FX.get(code, {})
+    if ds[:7] in table:
+        return table[ds[:7]], "monthly"
+    return (list(table.values())[-1], "monthly") if table else (None, None)
 
 
 def get_fx_rate_to_ils(currency_code, date_str):
@@ -2554,6 +2790,40 @@ def _drop_deleted(df, fps, d_clean):
     return df[~drop_mask].reset_index(drop=True) if drop_mask.any() else df
 
 
+_TX_EDIT_COLS = ("edit_name", "edit_date", "edit_amount", "edit_currency", "edit_orig_amount", "edit_fx_rate")
+
+
+def _row_fps(df, compute):
+    """Key of each row's imported transaction (kept in _fp once edits are applied)."""
+    if "_fp" in df.columns:
+        fp = df["_fp"].fillna("").astype(str)
+        if (fp != "").all():
+            return fp
+        return fp.where(fp != "", compute(df))
+    return compute(df)
+
+
+def _apply_tx_edits(df, matched, m_fps, updates):
+    """Your name / date / amount changes, on top of the imported values (the imported row itself is kept)."""
+    for c in _TX_EDIT_COLS:
+        if c not in df.columns:
+            df[c] = ""
+        if c in updates.columns:
+            df.loc[matched, c] = m_fps.map(updates[c].fillna("").astype(str).str.strip()).fillna("")
+    nm = df["edit_name"].astype(str).str.strip()
+    has = matched & (nm != "")
+    if has.any():
+        df.loc[has, "description"] = nm[has]
+    dt = df["edit_date"].astype(str).str.strip()
+    has = matched & dt.str.match(r"^\d{4}-\d{2}-\d{2}$")
+    if has.any():
+        df.loc[has, "date"] = dt[has]
+    am = pd.to_numeric(df["edit_amount"].astype(str).str.strip(), errors="coerce")
+    has = matched & am.notna()
+    if has.any():
+        df.loc[has, "amount"] = am[has].round(2)
+
+
 def apply_user_updates_to_db(db, u_db):
     """Overlays your edits, deletions and metadata (from upd_*) on top of the imported data (main_*)."""
     for s in META_SHEETS:
@@ -2575,9 +2845,11 @@ def apply_user_updates_to_db(db, u_db):
         if not exp_updates.empty and not db["Expenses"].empty:
             e_df = db["Expenses"].copy()
             fps = _compute_expense_fingerprints(e_df)
+            e_df["_fp"] = fps
             matched = fps.isin(exp_updates.index)
             if matched.any():
                 m_fps = fps[matched]
+                _apply_tx_edits(e_df, matched, m_fps, exp_updates)
                 e_df.loc[matched, "category"] = m_fps.map(exp_updates["category"].astype(str))
                 e_df.loc[matched, "is_savings"] = m_fps.map(pd.to_numeric(exp_updates["is_savings"], errors="coerce").fillna(0).astype(int))
                 e_df.loc[matched, "savings_account"] = m_fps.map(exp_updates["savings_account"].fillna("").astype(str))
@@ -2589,9 +2861,11 @@ def apply_user_updates_to_db(db, u_db):
         if not inc_updates.empty and not db["Incomes"].empty:
             i_df = db["Incomes"].copy()
             fps = _compute_income_fingerprints(i_df)
+            i_df["_fp"] = fps
             matched = fps.isin(inc_updates.index)
             if matched.any():
                 m_fps = fps[matched]
+                _apply_tx_edits(i_df, matched, m_fps, inc_updates)
                 i_df.loc[matched, "category"] = m_fps.map(inc_updates["category"].astype(str))
                 i_df.loc[matched, "is_savings"] = m_fps.map(pd.to_numeric(inc_updates["is_savings"], errors="coerce").fillna(0).astype(int))
                 i_df.loc[matched, "savings_account"] = m_fps.map(inc_updates["savings_account"].fillna("").astype(str))
@@ -2607,9 +2881,18 @@ def apply_user_updates_to_db(db, u_db):
         d_clean = d_clean.drop_duplicates(subset=["_fp"], keep="last").set_index("_fp")
         if not d_clean.empty:
             if not db["Expenses"].empty:
-                db["Expenses"] = _drop_deleted(db["Expenses"], _compute_expense_fingerprints(db["Expenses"]), d_clean)
+                db["Expenses"] = _drop_deleted(db["Expenses"], _row_fps(db["Expenses"], _compute_expense_fingerprints), d_clean)
             if not db["Incomes"].empty:
-                db["Incomes"] = _drop_deleted(db["Incomes"], _compute_income_fingerprints(db["Incomes"]), d_clean)
+                db["Incomes"] = _drop_deleted(db["Incomes"], _row_fps(db["Incomes"], _compute_income_fingerprints), d_clean)
+    for s_ in ("Expenses", "Incomes"):
+        df_ = db[s_]
+        if not df_.empty and "_fp" not in df_.columns:
+            df_ = df_.copy()
+            df_["_fp"] = (_compute_expense_fingerprints if s_ == "Expenses" else _compute_income_fingerprints)(df_)
+            db[s_] = df_
+        for c in _TX_EDIT_COLS:
+            if not db[s_].empty and c not in db[s_].columns:
+                db[s_][c] = ""
     return db
 
 
@@ -2681,6 +2964,11 @@ def upsert_transaction_updates(u_db, new_update_rows):
     return u_db
 
 
+def _edit_val(r, c):
+    v = r.get(c, "") if hasattr(r, "get") else ""
+    return "" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v).strip()
+
+
 def exp_update_row(r, now_iso, **overrides):
     """Builds a Transaction_Updates row from a (merged) expense row, with optional field overrides."""
     d = {
@@ -2696,6 +2984,7 @@ def exp_update_row(r, now_iso, **overrides):
         "savings_type": str(r.get("savings_type", "") or "General Savings"),
         "trip_name": str(r.get("trip_name", "") or ""),
         "updated_at": now_iso,
+        **{c: _edit_val(r, c) for c in _TX_EDIT_COLS},
     }
     d.update(overrides)
     d["tx_type"] = "Savings" if int(d["is_savings"]) == 1 else "Expense"
@@ -2717,6 +3006,7 @@ def inc_update_row(r, now_iso, **overrides):
         "savings_type": str(r.get("savings_type", "") or "General Savings"),
         "trip_name": "",
         "updated_at": now_iso,
+        **{c: _edit_val(r, c) for c in _TX_EDIT_COLS},
     }
     d.update(overrides)
     return d
@@ -3977,6 +4267,385 @@ def parse_fibi_bank(uploaded_file, custom_rules, df_raw=None, header_idx=None):
     return pd.DataFrame(expense_records), pd.DataFrame(income_records)
 
 
+# ---------- Hever orders PDF saved with "Microsoft Print to PDF" (letters drawn as shapes, no text) ----------
+# Each letter is a filled outline. It is turned into a 10x14 pixel picture and matched against the
+# shapes of the Hever site's font (built from a real Hever orders printout), then the lines are put
+# back into Hebrew reading order and the order table is rebuilt.
+_HV_TPL_SRC = (
+    "1493|0.96|6.88|-0.06|1|3fcff3fcff3fcff3fcff3fcff3fcff3fcff;1497|0.96|3.84|-3.08|1|ff3fcff3fcff3fcff3fcff3fcff3"
+    "fcff;1512|5.12|6.89|-0.00|1|fe3feffc0700c0300c0300c0300c0300c03;1514|7.05|6.89|-0.00|1|7f1fe7f8c730cc330cc330c"
+    "c330cc3e0f83;49|2.73|8.01|0.00|1|1c7f7fdef03c0f03c0f03c0f03c0f03c0f;1489|5.45|6.89|0.00|1|fe3fcff8060180601806"
+    "01806039fffffff;1488|5.61|6.89|-0.07|1|40f8761cc739de77dbbecf31cc330ec1f07;48|5.13|8.33|0.16|2|1e0fe61b83c0f03"
+    "c0f03c0f03e0d867f078;1492|5.77|6.88|-0.16|2|7e3fcff80701c03c0f03c0f03c0f03c0f03;48|5.29|8.17|0.00|2|1e0ce61986"
+    "c0f03c0f03c0f03c0986730fc;1500|5.12|9.29|-0.02|1|c0300c0380ff9ff00c0300c0701c0e1f878;1501|5.92|6.89|-0.07|2|7f"
+    "3fcc1b03c0f03c0f03c0f03c0f03fffff;1506|5.45|7.37|0.57|1|e0f8360dc370cc338ce318c771f8fcfe1e0;1502|6.09|7.04|0.1"
+    "6|1|4e3fefbb87e0f03c0f03c0f03c0f07c7b1c;1500|4.96|9.45|0.00|1|e0380e0380ffbff01c0701c0701c071f8fc;1505|6.25|6."
+    "89|0.00|2|fe3fcc1b07c0f03c0f03c0f03c0d867f0fc;1495|5.60|6.89|-0.00|1|ff3fefff07c0f03c0f03c0f03c0f03c0f03;50|4."
+    "97|8.17|-0.00|1|1e1fe63d0701c060381c1e0e070380fffff;58|1.28|5.93|0.16|2|3f3ff7fc00000000000000000001feffcff;15"
+    "11|6.41|9.77|2.72|2|ffbff00c0360d8360d876799c6018060180;1504|3.04|6.89|-0.00|1|7e1fe3f80f03c0f03c0f03c0f03dff7"
+    "fdff;1492|5.77|6.89|-0.00|2|ff3feff80700d03e0f83e0f83e0f83e0f83;57|4.96|8.33|0.00|2|1e0fee1b03c0f03e0dff3fc070"
+    "1c0e7f1f8;1513|7.69|6.89|0.00|1|84713c4f33ccf33ccff378dc6619fe7f9fc;1499|5.13|7.04|0.16|1|fc3fc0780601c0300c03"
+    "00c070181eff3f0;47|4.65|9.29|1.12|1|c070180e070180e0301c0e0381c060380;51|4.65|8.33|0.00|1|3e1fe43c070180e3f0fe"
+    "01c0701e07ff9fc;54|5.13|8.33|0.00|2|f87e381c0603b8ffb87c0f03c0d877b878;1513|7.69|6.72|-0.00|1|c471bc4f13c4d334"
+    "cdf378dc36198e7f9fc;1508|5.61|6.89|0.00|1|fe3fcffb07c1f03f8fe300c0701d0effbf8;58|1.12|5.93|0.07|2|3fdff7fc7e00"
+    "0000000000000000ffffdff;1489|5.44|6.89|0.00|1|7e3fcff80601c0701c0701c060181efffff;45|3.04|0.80|-2.76|1|7fdff7f"
+    "dff7fdff7fdff7fdff7fdff;123|2.56|9.77|1.77|1|7c3f1f07c1f0787c1f01e07c1f07c0fc1f;1496|6.25|6.89|0.00|1|c733ec7b"
+    "07c0f03c0f03c0f83e1dce7f0fc;1490|4.01|6.89|-0.00|1|7e1fc7f80e0380e0181f1fcff79dc7e1f87;1503|0.96|9.76|2.83|1|3"
+    "fcff3fcff3fcff3fcff3fcff3fcff3fcff;52|5.61|8.01|0.00|2|300c0703c0906431184e1bffffc0c0300c;8362|4.80|5.60|0.00|"
+    "2|fcffbeef7bdef7bdef7bdef7bdef67dff7e;55|5.12|8.01|-0.16|1|fffff01c0e0301c060380c0701c06018060;56|5.13|8.17|0."
+    "16|3|1e0fe6198361d863f1cee0f03c0f83738fc;1508|5.77|7.05|0.16|1|7e3fce7b06c1f03f8fe300c0701bbeff1f0;53|4.49|8.0"
+    "0|0.16|1|7fdff701c0e03fcff80f01c0300f0fffbfc;1504|2.89|6.88|-0.00|1|7f1fe7fc0f03c0701c0701c0701ffffffff;53|4.4"
+    "8|8.17|-0.00|1|7fdff60180e03f8ff9ff01c0301c0fffbfc;125|2.57|9.77|1.77|1|781f01e0781e0780fc3f1e0781e0787c1e0;14"
+    "91|5.12|6.89|-0.00|1|fffffff80c0300c0300c0300c0300c0300c;105|1.13|8.33|0.00|2|3ffff3f0003f1fe7f9fe7f9fe7f9fe7f"
+    "9fe;1502|5.93|6.89|0.00|1|1f3feffb87e0f83e0f83e0f83e0f87e7f9e;1508|5.77|7.05|0.16|1|3c3fcefb06c1f07f8fe3f0c070"
+    "1b1eff3f8;91|1.93|9.77|0.00|1|7fdff7c1f07c1f07c1f07c1f07c1f07fdff;1509|5.45|9.77|2.88|1|e0fc370ce31dc3e0e0380e"
+    "0380e0380e038;104|4.65|8.49|-0.00|1|c0380e0380e43fef1f87e1f87e1f87e1f87;93|2.08|9.77|0.88|1|7fdff03c0f03c0f03c"
+    "0f03c0f03c0f7fdff;125|2.56|9.77|1.77|1|f83f81e07c1f03c0fc3f1f07c1f078fe3e0;46|1.12|1.28|0.00|1|60383fdff7fdfff"
+    "ffff7fdff7f8fc0e018;1510|5.44|6.89|0.01|1|60d8370cc338c731fc3e0701c0380effffe;1510|5.45|6.89|0.00|1|60f8370dc3"
+    "38c670d83e0700c039ffffffe;1502|6.09|7.04|0.16|1|e3feff98760d0340d0340d0340d074791c;46|1.28|1.28|0.16|1|c0307f9"
+    "fe7f9fefffff7f9fe7f9fe0c030;41|2.56|9.61|1.77|1|f80780f01e0380f03c0f03c0e0783c1e1e0;56|5.12|8.17|-0.00|3|3f1ce"
+    "61d8360dc63f187c0f03c0f83738fc;44|1.60|2.56|1.44|1|3f0fc7f3f8fe3f0fc7f1f87c3f0f83e0;1504|2.88|7.04|-0.00|1|3e1"
+    "fe07c0f03c0f03c0f03c0f03c0ffffff;8362|4.96|5.61|0.00|2|feffbe7feffbfeffbfeffbfeffbfe7ffffe;116|3.37|7.36|0.00|"
+    "1|40703c1ff7fcf01c0701c0701c0781fc1f;101|4.96|5.92|0.16|2|e0fe71983e0f03fffffe0380609e63f87c;40|2.56|9.77|1.92"
+    "|1|7c3c1e1f0781c0f03c0701e03c0780f01f;99|4.32|5.92|0.16|1|fc7f3cde0f0380e0380e0380700f33fc7e;46|1.13|1.12|-0.0"
+    "0|1|3fdff7fdff7fdff7fdff7fdff7f9fe;110|4.80|5.76|-0.00|1|ef3fefbf87e1f87e1f87e1f87e1f87e1f87;114|2.88|5.76|0.0"
+    "0|1|f3fffffff0f83c0f03c0f03c0f03c0f03c0;111|5.61|5.92|0.16|2|1e0fe71986c0f03c0f03c0f03619c63f078;34|2.72|2.40|"
+    "-5.45|2|3c7f3fcff3fcff3fcff3fcff3fcff3fcf;50|4.80|8.01|-0.16|1|3f3fce38060180e0783c1c1e0f0380fffff;103|5.13|8."
+    "33|2.57|2|1edcf60f03c0f03c0d8773cfb00c077f9fc;64|8.97|9.13|0.96|2|1e0fc6193bde649b2689a2fdedf9807f07c;118|5.29"
+    "|5.76|-0.00|1|c0f03e1d86639ce330dc3f0fc1e0781e030;117|4.65|5.92|0.16|1|e0f83e0f83e0f83e0f83e0f83e1fcf7fcfb;46|"
+    "1.28|1.28|-0.88|1|c0307e1fc7f9fefffff7f9fe7f9fe3f078;1499|4.97|6.89|-0.00|1|fe3fe7f80700c0300c0300c0301c0effbf"
+    "c;8362|4.81|5.76|-0.16|2|fdffffff7fdff7fdff7fdff7fdff7fdff7e;46|1.13|1.28|0.16|1|180703fdff7fdff7fdff7fdff7fcf"
+    "f1e078;1494|3.05|6.89|0.00|1|7fdff7fc781e0781e0781e0781e0780f03c;123|2.56|9.60|1.60|1|7c7f1e0781e078fc3e01e078"
+    "1e0781fc1f;58|1.29|5.93|-0.00|2|3e1fe7f8fc000000000000000001fcffdfc;115|3.68|5.92|0.16|1|1f9fff9fc0f03f07f07e0"
+    "7c0701f8fff9fc;1509|5.61|9.77|2.73|1|40d8730ce71dc3e0e0300c0300c0300c030;44|1.44|2.72|1.44|1|3f0fc3f0f87e1f878"
+    "1e0783e1f87c1f0;46|1.29|1.12|-0.00|1|3f1fe7f9fe7fbfffffff7f9fc7f1f8;115|3.68|5.93|0.01|1|1f8fe7ffc0e03c07e0fe0"
+    "fc0f01f0fff9fe;84|5.45|7.85|-0.00|1|fffff0c0300c0300c0300c0300c0300c030;69|4.16|7.85|0.00|1|fffffe0380e0380fff"
+    "ffe0380e0380fffff;34|2.72|2.40|-5.45|2|1c773dcf73dcf73dcf73dcf73dcf73dcf;1497|1.76|4.00|-2.94|1|1ff7fdff7fdff7"
+    "fdff7fdff7fdff7fdff;1491|5.77|6.89|0.00|1|fffffffffe0701c0701c0701c0701c0701c;8362|4.97|5.61|-0.00|2|fcffbe6ff"
+    "fffffffffffffffffffffffffe;93|1.93|9.61|1.60|1|fffff07c1f07c1f07c1f07c1f07c1ffffff;40|2.57|9.77|1.76|1|3c7c3c1"
+    "e0701c0f03c0701c0780f01f01e;43|5.12|5.13|-0.64|1|c0300c0300c030fffff0c0300c0300c030;1493|1.76|6.88|-0.06|1|7fd"
+    "ff7fdff7fdff7fdff7fdff7fdff7fdff;79|7.53|8.17|0.16|2|1e0fc61983c0f0380601c070340d8633078;65|7.05|7.84|0.00|2|c"
+    "0301e0781204833084211fe7f986c0f03;43|5.29|5.29|-0.64|1|c0300c0300c1fffffff7fc300c0300c030;83|4.81|8.33|0.16|1|"
+    "1f9fef1b80e03c03e07c03c0701f0fff9fc;1503|1.92|9.76|2.89|1|7fdff7fdff7fdff7fdff7fdff7fdff7fdff;53|4.32|8.00|0.1"
+    "6|1|7f9fee0380e03f8ff80f01c0701e0effbf8;56|5.13|8.33|-0.00|3|1e1fc61986619c63f186c0f03c0f877f8fc;1505|6.24|7.0"
+    "5|0.16|2|7e3fec1b03c0f03c0701c070360d863f878;116|3.21|7.37|0.00|1|781e3ffffc781e0781e0781e0780fc1f;1500|5.61|9"
+    ".45|0.00|1|f03c0f03c0ffbff7fc0f01c0f03c1f1f8fc;1512|5.92|6.89|0.00|1|fe3fcffbff03c0701c0701c0701c0701c07;97|4."
+    "48|5.93|-0.00|2|1f1fe73d0701c1f3fdc3e0f03c0f877fcfb;52|5.61|7.85|0.00|2|300c070140d0643108461387ffc0e01004;75|"
+    "5.45|8.00|0.00|1|c1f0ec3318ce3e0f83e0fc338ce31cc3b07;1507|5.45|9.77|2.88|1|ff3fec1f07f8fe300c0300c0300c0300c03"
+    ";45|5.76|0.80|-2.86|1|7fffffffffffffffffffffffffffff;80|4.97|7.85|-0.00|2|fe3fec0f03c0f03c1ffefe380e0380e0380;"
+    "86|6.89|7.85|-0.00|1|c0f03c0d8661986330cc330781e0780c030;76|4.17|8.01|-0.00|1|e0380e0380e0380e0380e0380e0380ff"
+    "fff;46|1.12|1.28|0.08|1|60383f1fe7fdfffffff7fdff7fcff1f87e;1488|6.73|7.05|-0.00|1|21dc7f1de73ddf77fffeffbbce7b"
+    "8ee3f87;1489|6.25|6.89|-0.00|1|7c3fcffbfe0380e0380e0380e7fbffffffe;1492|6.25|6.89|0.00|2|7e3fcffbff03d87e1f87e"
+    "1f87e1f87e1f87;1514|7.53|6.89|0.00|1|3f1fe7fbff39ce739ce739ce779fc7f1f87;1502|6.73|6.89|0.00|1|6f3feffbfff1fc7"
+    "f1fc7f1fc7f1fffffbfe;1505|6.73|7.05|0.16|2|3e3fcffb8fe1f87e1f87e1f87f3dfe3f87c;43|5.13|5.29|-0.64|1|e0380e0380"
+    "e3fffffffffc380e0380e038;71|6.41|8.17|0.09|1|f87f3858060300c3f0fc3f0360dc33fc7e;78|6.25|8.01|-0.00|1|e0f83f0fc"
+    "3f8f63ccf3bc6f1fc3f0fc1f07;1501|6.57|6.89|-0.00|2|7e3feffb8fe1f87e1f87e1f87e1ffffffff;1490|4.81|6.89|0.00|1|3e"
+    "1fc7f8fe0781e0787f3fdff7fdeffbfcf;1504|3.68|6.89|0.00|1|7f1fe7fcff07c1f07c1f07c1f7fffffffff;1513|8.49|6.72|-0."
+    "00|1|ccfbbeefbbedfb77ddf77dde773dfe7f9fc;1506|6.25|7.36|0.64|1|f1dc771de779ce739cff1fc7e7fbfcfc1c0;77|8.01|7.8"
+    "5|-0.00|1|c0f03e1f87e1fcff3f4bdef7bdef33ccf33;66|4.97|7.85|-0.00|3|fe3fec1b06c1b0eff30ec0f03c0f03c7bfc;98|5.29"
+    "|8.65|0.00|2|c0300c0300ce3fee1f03c0f03c0f86f337c;91|1.92|9.77|0.89|1|ffffffc3f0fc3f0fc3f0fc3f0fc3f0fffff;88|6."
+    "41|7.85|0.00|1|e0d86718cc1b0780e0381e0fc331c6e1f83;46|1.29|1.29|0.16|1|c0301f8fe7fdfffffff7fdff7f9fe3f078;82|5"
+    ".60|8.01|-0.00|2|fc3fcc3304c130cff3f8ee31cc330ec1b07;67|5.92|8.17|0.16|1|7c7f3858060300c0300c0380601c13fc7f;14"
+    "90|4.17|6.73|-0.07|1|7e1fc7f80e01c0701c1f1fcff39dc370f83;107|4.80|8.49|-0.00|1|c0380e0380e1b9eee3f0f83e0fc3b8e"
+    "7b8f;1495|6.09|6.89|0.00|1|7e3feffbfff3fc7f1fc7f1fc7f1fc7f1fc7;49|3.53|8.17|0.00|1|7c7f7ffff7fc1f07c1f07c1f07c"
+    "1f07c1f;56|5.61|8.33|0.16|3|1e1fe7fb8fe1dce3f1fee1f87e1fcf7f878;1511|6.88|9.77|2.89|2|7f3ffffc0771fc7f3fdeffbf"
+    "cf03c0f03c0;1510|6.25|7.05|-0.00|1|1dc779de73fc7f1fc3e0f01e079ffffffe;50|5.29|8.17|-0.00|1|3f1fe7fd9f03c0f0787"
+    "e3f1f0f83fffffff;52|6.09|8.01|0.00|2|701e0f83e1f86e339cee3fffffc1e0380e;85|5.77|8.01|0.16|1|c0f03c0f03c0f03c0f"
+    "03c0f03c0dce3f078;74|3.05|8.01|0.16|1|3c0f03c0f03c0f03c0f03c0f03a3eff3f0;39|1.12|2.56|-5.39|1|ff7fdff7fdff7fdf"
+    "f7fdff7fdff7fdff;109|8.01|5.77|-0.16|1|f1beefef33ccf33ccf33ccf33ccf33ccf33;111|5.44|5.93|0.00|2|1e0fe71d83c0f0"
+    "1c0701c070360dc67f8fc;91|2.08|9.77|1.76|1|ffffff83e0f83e0f83e0f83e0f83e0fffff;1499|5.76|7.05|0.16|1|7e3fcffbbf"
+    "03c0f03c0f03c0f0fffeff1f8;1498|5.13|9.77|2.89|1|7f3fe01c0300c0300c0300c0300c0300c03;97|4.48|5.93|0.00|2|1e0fe7"
+    "fd8300c071fde3e0f83c0f8773dff;101|4.97|5.93|0.00|2|e0fc73987e0f03c0fffe0380e01c67f8fc;39|1.44|2.40|-5.61|1|3f0"
+    "fc3f0f87e1f87c1e0787e1f87c1f0;46|1.28|1.12|-0.88|1|3f1fe7fdff7fffffffff7fcff3f87e;101|4.96|5.92|-0.00|2|e07c3b"
+    "983e0f03fffffe0380e01c37fcfe;44|2.24|2.72|1.28|1|7f1fc7f3f8fe3f8fc3f0fc7f1fc7e1f8;1508|6.25|6.89|-0.00|1|7e3fc"
+    "ffbffe3fc7f9fc7f1c0f03ffeffbf8;33|1.12|8.01|0.16|2|3f1fe7f9fe7f9fe7f9fe7f8fc000ffffcff;64|8.97|8.97|0.80|2|e0e"
+    "c6093bda749d2749d275f5f9803307c;114|3.04|5.77|-0.16|1|77dff7fde0701c0701c0701c0701c0701c0;1500|5.61|9.29|0.00|"
+    "1|f03c0f03c0ffbff03c0f03c0f03c7e3f0f8;1502|6.57|7.05|0.16|1|2f3feffbfff1f87e1f87e1f87e3fbfffbbc;41|3.20|9.77|1"
+    ".92|1|7c0f81f03e0781f07c1f07c1e0f87c3e1f0;40|3.21|9.77|1.76|1|7c7e3f1f87e1f0fc3f07c1f87e0fc1f81f;1498|5.77|9.7"
+    "7|2.72|1|7e3feffc0f03c0701c0701c0701c0701c07;46|2.08|1.76|0.00|1|80fe3f9fe7fdfffffff7fdff7f8fe3f878;120|4.96|5"
+    ".77|0.00|1|e0f87738ce3f07c1e0781f0fc331cee1f87;44|1.60|2.73|1.45|1|1f07c3f0f83e0f83c3f0fc3f0f87c1f0;43|5.13|5."
+    "13|-0.64|1|e0380e0380e038fffff0e0380e0380e038;89|6.09|8.01|-0.00|1|c0d076188e3305c1e0380c0300c0300c030;110|4.6"
+    "5|5.76|-0.16|1|cf3fefffc7e0f83e0f83e0f83e0f83e0f83;70|4.00|7.85|0.00|1|7ffffe0380e0380ffbffe0380e0380e0380;68|"
+    "6.41|7.85|0.00|2|fc3fcc1b07c0f03c0f03c0f03c1b0ecf3f0;102|3.53|8.49|-0.00|1|7c7f1c0f03c3feff0f03c0f03c0f03c0f0;"
+    "105|1.12|8.33|0.00|2|3ffff3fc003fdff7fdff7fdff7fdff7fdff;87|10.42|7.85|-0.00|1|84731ccf334cd3a4e9fa7b9ce338cc3"
+    "30c4;39|0.96|2.56|-5.51|1|ff3fcff3fcff3fcff3fcff3fcff3fcff"
+)
+_HV_TEXT_RGB = (0.13, 0.15, 0.16)   # the site's body-text colour; grey headers, buttons and red notes are skipped
+_HV_MIRROR = {"(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{"}
+_HV_TPL = None
+
+
+def _hv_templates():
+    global _HV_TPL
+    if _HV_TPL is None:
+        out = []
+        for part in _HV_TPL_SRC.split(";"):
+            code, w, h, dy, ns, hx = part.split("|")
+            out.append((chr(int(code)) if code != "0" else "_", float(w), float(h), float(dy), int(ns), int(hx, 16)))
+        _HV_TPL = out
+    return _HV_TPL
+
+
+def _hv_subpaths(body, steps=6):
+    subs, cur, stack = [], [], []
+    for t in body.split():
+        if t == "m":
+            if cur:
+                subs.append(cur)
+            cur = [(stack[0], stack[1])]
+            stack = []
+        elif t == "l":
+            cur.append((stack[0], stack[1]))
+            stack = []
+        elif t == "c":
+            x0, y0 = cur[-1]
+            x1, y1, x2, y2, x3, y3 = stack
+            for i in range(1, steps + 1):
+                s = i / steps
+                a, b, c, d = (1 - s) ** 3, 3 * (1 - s) ** 2 * s, 3 * (1 - s) * s * s, s ** 3
+                cur.append((a * x0 + b * x1 + c * x2 + d * x3, a * y0 + b * y1 + c * y2 + d * y3))
+            stack = []
+        elif t != "h":
+            stack.append(float(t))
+    if cur:
+        subs.append(cur)
+    return subs
+
+
+def _hv_rel(pts, x0, y0):
+    rel = []
+    for p in pts:
+        nums = [float(v) for v in p[:-1]]
+        rel.append(" ".join(f"{v - (x0 if i % 2 == 0 else y0):.4f}" for i, v in enumerate(nums)) + " " + p[-1])
+    return "\n".join(rel)
+
+
+def _hv_page_glyphs(page):
+    """(x, y, body) of every body-text letter on a page, body relative to (x, y). One pass over the drawing commands."""
+    raw = page.get_contents().get_data().decode("latin-1")
+    out = []
+    origin, col, path = None, None, []
+    stack = []
+    for line in raw.split("\n"):
+        t = line.split()
+        if not t:
+            continue
+        op = t[-1]
+        if op in ("m", "l", "c", "h"):
+            path.append(t)
+        elif op == "rg" and len(t) == 4:
+            col = (round(float(t[0]), 2), round(float(t[1]), 2), round(float(t[2]), 2))
+        elif op == "cm" and len(t) == 7:
+            if t[0] == "1.000000" and t[1] == "0.000000" and t[2] == "0.000000" and t[3] == "1.000000":
+                origin = (float(t[4]), float(t[5]))
+        elif op == "q":
+            stack.append((origin, col))
+        elif op == "Q":
+            origin, col = stack.pop() if stack else (None, None)
+            path = []
+        elif op == "n":            # clipping path (W n / W* n): not a letter
+            path = []
+        elif op in ("f", "f*"):
+            if path and col == _HV_TEXT_RGB:
+                if origin is not None:
+                    out.append((origin[0], origin[1], "\n".join(" ".join(p) for p in path)))
+                else:
+                    # straight-line letters (ו, י, ן, -, /, ') are drawn at absolute positions, one outline each
+                    sub = []
+                    for p in path + [["0", "0", "m"]]:
+                        if p[-1] == "m" and sub:
+                            pts = [q for q in sub if q[-1] != "h"]
+                            xs = [float(q[0]) for q in pts]
+                            ys = [float(q[1]) for q in pts]
+                            if max(xs) - min(xs) < 20 and max(ys) - min(ys) < 20:
+                                out.append((xs[0], ys[0], _hv_rel(pts, xs[0], ys[0])))
+                            sub = []
+                        sub.append(p)
+            path = []
+    return out
+
+
+def _hv_box(x, y, subs):
+    xs = [x + p[0] for q in subs for p in q]
+    ys = [y + p[1] for q in subs for p in q]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _hv_bits(x, y, subs, box):
+    from PIL import Image, ImageDraw, ImageChops
+    x0, y0, x1, y1 = box
+    S = 4
+    size = (int(max(x1 - x0, 0.3) * S) + 2, int(max(y1 - y0, 0.3) * S) + 2)
+    img = Image.new("1", size, 0)
+    for sub in subs:
+        pts = [((x + px - x0) * S + 1, (y + py - y0) * S + 1) for px, py in sub]
+        if len(pts) > 2:
+            layer = Image.new("1", size, 0)
+            ImageDraw.Draw(layer).polygon(pts, fill=1)
+            img = ImageChops.logical_xor(img, layer)
+    small = img.convert("L").resize((10, 14), Image.BILINEAR)
+    v = 0
+    for px in small.tobytes():
+        v = (v << 1) | (1 if px > 90 else 0)
+    return v
+
+
+def _hv_classify(w, h, dy, ns, bits):
+    best, bd = "", 1e9
+    for lab, tw, th, tdy, tns, tb in _hv_templates():
+        d = 3 * (abs(w - tw) + abs(h - th) + abs(dy - tdy)) + 6 * abs(ns - tns)
+        if d >= bd:
+            continue
+        d += bin(bits ^ tb).count("1")
+        if d < bd:
+            best, bd = lab, d
+    return best
+
+
+def _hv_is_rtl(ch):
+    import unicodedata
+    return unicodedata.bidirectional(ch) in ("R", "AL")
+
+
+def _hv_logical(vis):
+    """Left-to-right visual text of a Hebrew line -> reading order (numbers and Latin words keep their order)."""
+    out, run = [], []
+
+    def flush():
+        if run:
+            out.extend(reversed(run))
+            run.clear()
+
+    for ch in vis[::-1]:
+        if _hv_is_rtl(ch):
+            flush()
+            out.append(ch)
+        elif ch.isascii() and (ch.isalnum() or ch == "@"):
+            run.append(ch)
+        elif run and ch in ".:/-,_":
+            run.append(ch)
+        else:
+            flush()
+            out.append(_HV_MIRROR.get(ch, ch))
+    flush()
+    s = "".join(out)
+    # punctuation that belonged to the end of a number run sits in front of it after the flip
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _hv_page_lines(page):
+    """Text lines of a page: list of (cy, [segments]) with segment = (x0, x1, text)."""
+    import statistics
+    items = []
+    for x, y, body in _hv_page_glyphs(page):
+        subs = _hv_subpaths(body)
+        if not subs:
+            continue
+        box = _hv_box(x, y, subs)
+        items.append((box, x, y, subs, body.count(" m")))
+    items.sort(key=lambda t: (t[0][1] + t[0][3]) / 2)
+    lines = []
+    for it in items:
+        cy = (it[0][1] + it[0][3]) / 2
+        if lines and abs(lines[-1]["cy"] - cy) < 4.5:
+            ln = lines[-1]
+            ln["items"].append(it)
+            ln["cy"] = (ln["cy"] * (len(ln["items"]) - 1) + cy) / len(ln["items"])
+        else:
+            lines.append({"cy": cy, "items": [it]})
+    out = []
+    cache = {}
+    for ln in lines:
+        base = statistics.median(b[3] for b, *_ in ln["items"])
+        chars = []
+        for box, x, y, subs, ns in ln["items"]:
+            w, h, dy = box[2] - box[0], box[3] - box[1], box[3] - base
+            key = (round(w, 1), round(h, 1), round(dy, 1), ns, round(x - box[0], 1), round(y - box[1], 1), len(subs), sum(len(s) for s in subs))
+            lab = cache.get(key)
+            if lab is None:
+                lab = _hv_classify(w, h, dy, ns, _hv_bits(x, y, subs, box))
+                cache[key] = lab
+            if lab and lab != "_":
+                chars.append((box, lab))
+        chars.sort(key=lambda t: t[0][0])
+        # a Latin l / I has the same shape as ו: inside a Latin word it is a Latin letter
+        for i, (box, lab) in enumerate(chars):
+            if lab != "ו":
+                continue
+            nb = []
+            if i > 0 and box[0] - chars[i - 1][0][2] < 2.8:
+                nb.append(chars[i - 1][1])
+            if i + 1 < len(chars) and chars[i + 1][0][0] - box[2] < 2.8:
+                nb.append(chars[i + 1][1])
+            latin = [c for c in nb if c.isascii() and c.isalpha()]
+            if latin:
+                chars[i] = (box, "I" if all(c.isupper() for c in latin) else "l")
+        segs, cur, prev, prev_lab = [], [], None, ""
+        for box, lab in chars:
+            gap = box[0] - prev if prev is not None else 0
+            if prev is not None and gap > 12:
+                segs.append(cur)
+                cur = []
+            elif prev is not None:
+                lim = 3.0 + (0.9 if "1" in (lab, prev_lab) else 0) if (lab.isdigit() and prev_lab.isdigit()) else 2.8
+                if gap > lim:
+                    cur.append((None, " "))
+            cur.append((box, lab))
+            prev, prev_lab = box[2], lab
+        if cur:
+            segs.append(cur)
+        seg_out = []
+        for sg in segs:
+            boxes = [b for b, _ in sg if b is not None]
+            seg_out.append((boxes[0][0], boxes[-1][2], _hv_logical("".join(l for _, l in sg))))
+        if seg_out:
+            out.append((ln["cy"], seg_out))
+    return out
+
+
+_HV_DATE_RE = re.compile(r"(\d{2})/(\d{2})/(\d{2})")
+_HV_MONEY_RE = re.compile(r"(\d[\d,]*\.\d{2})")
+
+
+def parse_hever_vector_pdf(reader):
+    """Orders from a Hever orders page saved as drawn letters. Same columns as parse_hever_pdf."""
+    orders = []
+    cur = None
+    for pi, page in enumerate(reader.pages):
+        for cy, segs in _hv_page_lines(page):
+            oid = next((s for s in segs if re.fullmatch(r"\d{8,10}", s[2].replace(" ", ""))), None)
+            dseg = next((s for s in segs if _HV_DATE_RE.search(s[2])), None)
+            if oid is not None and dseg is not None:
+                dm = _HV_DATE_RE.search(dseg[2])
+                money = [s for s in segs if "₪" in s[2] and _HV_MONEY_RE.search(s[2])]
+                total = 0.0
+                if money:
+                    leftmost = min(money, key=lambda s: s[0])
+                    total = float(_HV_MONEY_RE.search(leftmost[2]).group(1).replace(",", ""))
+                left = [s for s in segs if s[1] < min([m[0] for m in money] or [1e9]) and re.search(r"[֐-׿]", s[2])]
+                status = min(left, key=lambda s: s[0])[2] if left else ""
+                cur = {
+                    "order_id": oid[2].replace(" ", ""),
+                    "date": f"20{dm.group(3)}-{dm.group(2)}-{dm.group(1)}",
+                    "amount": total, "status": status, "desc_x1": dseg[1], "lines": [],
+                }
+                orders.append(cur)
+                continue
+            if cur is not None:
+                for x0, x1, txt in segs:
+                    if abs(x1 - cur["desc_x1"]) < 4.5:
+                        cur["lines"].append(txt)
+    rows = []
+    for i, o in enumerate(orders):
+        desc = " ".join(o["lines"])
+        desc = re.split(r"הערות\s*:", desc)[0].strip(" -")
+        rows.append({
+            "id": i + 1, "order_id": o["order_id"], "date": o["date"], "item": desc,
+            "category": "Hever Item", "amount": o["amount"], "status": o["status"],
+        })
+    return pd.DataFrame(rows, columns=["id", "order_id", "date", "item", "category", "amount", "status"])
+
+
 def parse_hever_pdf(uploaded_file):
     if hasattr(uploaded_file, "seek"):
         try:
@@ -3987,7 +4656,11 @@ def parse_hever_pdf(uploaded_file):
         reader = pypdf.PdfReader(io.BytesIO(uploaded_file.read()))
     else:
         reader = pypdf.PdfReader(uploaded_file)
-    pdf_text = "\n".join([(page.extract_text() or "") for page in reader.pages])
+    first_text = (reader.pages[0].extract_text() or "") if len(reader.pages) else ""
+    pdf_text = "\n".join([(page.extract_text() or "") for page in reader.pages]) if len(first_text.strip()) >= 40 else first_text
+    if len(pdf_text.strip()) < 40:
+        # "Microsoft Print to PDF" saves the letters as drawn shapes: read them by shape
+        return parse_hever_vector_pdf(reader)[["id", "order_id", "date", "item", "category", "amount"]]
     positions = [m.start() for m in re.finditer(r"(\n|^)(\d{8,10})", pdf_text) if int(m.group(2)) > 10000000]
 
     orders = []
@@ -4016,7 +4689,7 @@ def parse_hever_pdf(uploaded_file):
             "id": i + 1,
             "order_id": m_id.group(0) if m_id else "",
             "date": dt_obj.strftime("%Y-%m-%d") if pd.notna(dt_obj) else "",
-            "item": " ".join(desc_lines),
+            "item": re.split(r"הערות\s*:", " ".join(desc_lines))[0].strip(" -"),
             "category": "Hever Item",
             "amount": final_price,
         })
@@ -4030,15 +4703,17 @@ def sync_hever_matches(db):
         return 0
     h_amt = pd.to_numeric(hever_df["amount"], errors="coerce")
     h_dates = pd.to_datetime(hever_df["date"], errors="coerce")
-    matched_hever_ids = set()
+    used_rows = set()
     updated_count = 0
     for idx, row in expenses_df.iterrows():
         m = str(row["original_merchant"]).strip()
-        if not (("חבר" in m or "טעמים" in m) and "אפקה" not in m):
+        # Hever charges ("חבר כללי", "חבר אתרים", ...). Not "חברת ..." companies (electricity, phone),
+        # and not Hever card top-ups (טעינות), which have no order behind them.
+        if not ("חבר" in m and "חברת" not in m and "טעינות" not in m and "אפקה" not in m):
             continue
         c_date = str(row["date"]).strip()
         c_amt = float(pd.to_numeric(row["amount"], errors="coerce") or 0.0)
-        unused = ~hever_df["order_id"].astype(str).isin(matched_hever_ids)
+        unused = ~hever_df.index.isin(list(used_rows))
         matches = hever_df[(hever_df["date"].astype(str) == c_date) & ((h_amt - c_amt).abs() < 0.01) & unused]
         if matches.empty:
             dt_cc = pd.to_datetime(c_date, errors="coerce")
@@ -4046,9 +4721,10 @@ def sync_hever_matches(db):
                 matches = hever_df[((h_dates - dt_cc).dt.days.abs() <= 2) & ((h_amt - c_amt).abs() < 0.01) & unused]
         if not matches.empty:
             m_item = matches.iloc[0]
+            used_rows.add(matches.index[0])
             oid = str(m_item["order_id"])
-            matched_hever_ids.add(oid)
-            new_desc = f"Hever #{oid}: {m_item['item']}"
+            # the transaction's name: the first 30 characters of the order's description in the Hever PDF
+            new_desc = str(m_item["item"]).strip()[:30].strip() or f"Hever #{oid}"
             if str(expenses_df.at[idx, "hever_order_id"]) != oid or str(expenses_df.at[idx, "description"]) != new_desc:
                 expenses_df.at[idx, "description"] = new_desc
                 expenses_df.at[idx, "hever_order_id"] = oid
@@ -4154,8 +4830,21 @@ def process_uploaded_files_into_db(file_list, db_raw, mapping_override=None):
                 if not df_hever.empty:
                     existing_h = db_raw["Hever_Catalog"]
                     if not existing_h.empty:
-                        merged_h = pd.concat([existing_h, df_hever], ignore_index=True)
-                        merged_h = merged_h.drop_duplicates(subset=["order_id"], keep="last").reset_index(drop=True)
+                        # an order can hold several items (same order number), so an old row is replaced only by
+                        # the same order number with the same amount; rows of the new file are all kept
+                        def _hamt(df_):
+                            return pd.to_numeric(df_["amount"], errors="coerce").round(2).astype(str)
+
+                        def _hkey(df_):
+                            oid = df_["order_id"].astype(str).str.strip().str.replace(r"\.0$", "", regex=True)
+                            return oid + "|" + _hamt(df_)
+
+                        def _dkey(df_):
+                            return df_["date"].astype(str).str.strip() + "|" + _hamt(df_)
+                        # an old row covered by the new file (same order and amount, or same day and amount) is replaced
+                        old_cov = _hkey(existing_h).isin(set(_hkey(df_hever))) | _dkey(existing_h).isin(set(_dkey(df_hever)))
+                        keep_old = existing_h[~old_cov]
+                        merged_h = pd.concat([df_hever, keep_old], ignore_index=True).reset_index(drop=True)
                         merged_h["id"] = range(1, len(merged_h) + 1)
                     else:
                         merged_h = df_hever
@@ -4324,6 +5013,8 @@ def open_transaction_edit_popup(selected_rows_df, all_categories, defined_trips,
         banner_title = f"<b>{n_sel} Transactions Selected</b> • Total: ₪{selected_rows_df['amount'].sum():,.2f}"
     st.markdown(f'<div class="edit-menu-banner">{banner_title}</div>', unsafe_allow_html=True)
 
+    tx_edit = _tx_basic_edit_fields(first_row) if n_sel == 1 else None
+
     cat_options = ["Keep Current"] + all_categories
     cur_cat = str(first_row["category"])
     def_cat_idx = cat_options.index(cur_cat) if (n_sel == 1 and cur_cat in cat_options) else 0
@@ -4421,6 +5112,8 @@ def open_transaction_edit_popup(selected_rows_df, all_categories, defined_trips,
                     )
                 else:
                     sav_vals = dict(is_savings=final_flag, savings_account=final_acc, savings_type=final_type)
+                if tx_edit:
+                    sav_vals.update(tx_edit)
                 if srow["type"] in ["Expense", "Savings"]:
                     row_trip = str(srow.get("trip_name", "") or "") if target_trip is None else target_trip
                     rows.append(exp_update_row(srow, now_iso, category=row_cat, trip_name=row_trip, **sav_vals))
@@ -4444,6 +5137,76 @@ def open_transaction_edit_popup(selected_rows_df, all_categories, defined_trips,
     if st.button(del_lbl, key="popup_req_delete_btn", **FULL):
         st.session_state["pending_delete_tx_df"] = selected_rows_df.copy()
         _rerun_app()
+
+
+def _tx_basic_edit_fields(row):
+    """Name, date, amount and currency inputs for one transaction. Returns the edit_* values to save
+    (only the ones that differ from the imported row are filled; empty = keep the imported value)."""
+    cur_name = str(row.get("description", "") or "")
+    try:
+        cur_date = pd.to_datetime(str(row.get("date", ""))[:10]).date()
+    except Exception:
+        cur_date = datetime.date.today()
+    cur_ils = float(pd.to_numeric(row.get("amount", 0), errors="coerce") or 0.0)
+    codes = [c for c, _ in TOP_CURRENCIES]
+    cur_ccy = str(row.get("edit_currency", "") or "").strip().upper() or "ILS"
+    if cur_ccy not in codes:
+        cur_ccy = "ILS"
+    cur_orig = pd.to_numeric(row.get("edit_orig_amount", ""), errors="coerce")
+    cur_rate = pd.to_numeric(row.get("edit_fx_rate", ""), errors="coerce")
+    k = re.sub(r"\W", "", str(row.get("_fp", "") or row.get("id", "")))[:40]
+
+    new_name = st.text_input("Name", value=cur_name, max_chars=80, key=f"popup_edit_name_{k}")
+    d_c1, d_c2 = st.columns(2)
+    with d_c1:
+        new_date = st.date_input("Date", value=cur_date, format="DD/MM/YYYY", key=f"popup_edit_date_{k}")
+    with d_c2:
+        labels = {c: f"{c} · {n}" for c, n in TOP_CURRENCIES}
+        new_ccy = mobile_selectbox("Currency", options=codes, index=codes.index(cur_ccy),
+                                   format_func=lambda c: labels[c], key=f"popup_edit_ccy_{k}")
+    auto_rate, how = fx_rate_info(new_ccy, new_date.isoformat()) if new_ccy != "ILS" else (1.0, "daily")
+    if new_ccy == "ILS":
+        amt_default = cur_ils
+    elif new_ccy == cur_ccy and pd.notna(cur_orig):
+        amt_default = float(cur_orig)
+    else:
+        amt_default = abs(cur_ils) / auto_rate if auto_rate else 0.0   # today's shekel amount, in the new currency
+    sym = "₪" if new_ccy == "ILS" else CURRENCY_SYMBOLS.get(new_ccy, new_ccy)
+    new_amt = st.number_input(f"Amount ({sym})", value=round(abs(amt_default), 2), min_value=0.0, step=1.0,
+                              format="%.2f", key=f"popup_edit_amt_{k}_{new_ccy}")
+    sign = -1.0 if cur_ils < 0 else 1.0
+    rate = 1.0
+    if new_ccy != "ILS":
+        if new_ccy == cur_ccy and pd.notna(cur_rate) and new_date == cur_date:
+            rate_default = float(cur_rate)
+        else:
+            rate_default = float(auto_rate) if auto_rate else 0.0
+        with st.container(border=True, key=f"popup_fx_box_{k}"):
+            rate = st.number_input(f"Exchange rate: 1 {new_ccy} = ? ₪", value=round(rate_default, 4), min_value=0.0,
+                                   step=0.01, format="%.4f", key=f"popup_edit_rate_{k}_{new_ccy}_{new_date.isoformat()}")
+            if how == "daily":
+                note = f"Daily rate for {fmt_short_date(new_date.isoformat())} (downloaded). You can change it."
+            elif how == "monthly":
+                note = "Offline: using that month's average rate. You can change it."
+            else:
+                note = f"Type the {new_ccy} rate for that day."
+            st.caption(f"**= ₪{new_amt * rate:,.2f}** · {note}")
+    new_ils = round(sign * new_amt * rate, 2)
+
+    out = {c: _edit_val(row, c) for c in _TX_EDIT_COLS}
+    if new_name.strip() and new_name.strip() != cur_name:
+        out["edit_name"] = new_name.strip()
+    if new_date != cur_date:
+        out["edit_date"] = new_date.isoformat()
+    if new_ccy != "ILS" and rate <= 0:
+        return out          # no rate yet: keep the amount as it is
+    if new_ccy != cur_ccy or abs(new_ils - cur_ils) >= 0.005 or (new_ccy != "ILS" and (
+            pd.isna(cur_orig) or abs(float(cur_orig) - new_amt) >= 0.005 or pd.isna(cur_rate) or abs(float(cur_rate) - rate) > 1e-6)):
+        out["edit_amount"] = f"{new_ils:.2f}"
+        out["edit_currency"] = "" if new_ccy == "ILS" else new_ccy
+        out["edit_orig_amount"] = "" if new_ccy == "ILS" else f"{new_amt:.2f}"
+        out["edit_fx_rate"] = "" if new_ccy == "ILS" else f"{rate:.6f}"
+    return out
 
 
 @st.dialog("Delete Transaction")
@@ -6049,6 +6812,36 @@ def _pm_delta(cur, other, other_ym, up_is_good):
     return f'<span class="pm-d {"good" if good else "bad"}">{"▲" if d > 0 else "▼"}₪{abs(d):,.0f}{pct} vs {lbl}</span>'
 
 
+def _swipe_peeks(prev_html, next_html, prev_id, next_id):
+    """The neighbouring cards, drawn just outside the swipe zone on both sides, so a swipe drags them in with the finger."""
+    parts = []
+    if prev_html:
+        parts.append(f'<div class="ft-peek ft-peek-prev" data-target="{esc(prev_id)}">{prev_html}</div>')
+    if next_html:
+        parts.append(f'<div class="ft-peek ft-peek-next" data-target="{esc(next_id)}">{next_html}</div>')
+    st.markdown('<div class="ft-peeks" aria-hidden="true">' + "".join(parts) + "</div>", unsafe_allow_html=True)
+
+
+def _trip_hero_html(name):
+    """The summary card at the top of a trip's screen ('' when the trip has no transactions yet)."""
+    tt = expenses_df[expenses_df["trip_name"] == name] if not expenses_df.empty else pd.DataFrame()
+    if tt.empty:
+        return ""
+    t_sum = float(tt["amount"].sum())
+    min_dt, max_dt = tt["date_dt"].min(), tt["date_dt"].max()
+    span_days = max(1, int((max_dt - min_dt).days) + 1) if (pd.notna(min_dt) and pd.notna(max_dt)) else 1
+    return squash_html(f"""
+        <div class="fintech-hero" data-ftid="{esc(name)}">
+            <div class="hero-subtitle">{esc(name)} • {fmt_short_date(tt['date'].min())} → {fmt_short_date(tt['date'].max())}</div>
+            <div class="hero-balance"><span>₪{t_sum:,.0f}</span><span class="hero-badge">{len(tt)} tx</span></div>
+            <div class="hero-kpi-strip">
+                <div class="hero-kpi-item"><div class="hero-kpi-label">Days</div><div class="hero-kpi-val">{span_days}</div></div>
+                <div class="hero-kpi-item"><div class="hero-kpi-label">Daily Avg</div><div class="hero-kpi-val">₪{t_sum / span_days:,.0f}</div></div>
+                <div class="hero-kpi-item"><div class="hero-kpi-label">Categories</div><div class="hero-kpi-val">{tt['category'].nunique()}</div></div>
+            </div>
+        </div>""")
+
+
 def _set_pm_month(ym):
     if ym:
         st.session_state["home_pm_ym"] = ym
@@ -6072,6 +6865,16 @@ def render_month_prediction():
     with st.container():
         st.markdown('<div class="ft-marker ft-swipe-zone" data-prev="pm_prev_btn" data-next="pm_next_btn"></div>',
                     unsafe_allow_html=True)
+
+        def _pm_peek(ym):
+            if not ym:
+                return ""
+            i = months.index(ym)
+            p_, n_ = (months[i - 1] if i > 0 else None), (months[i + 1] if i + 1 < len(months) else None)
+            body = _current_month_card_html(pi, p_) if ym == cur_ym else _past_month_card_html(pi, ym, p_, n_)
+            hint = "now · swipe for past months" if ym == cur_ym else "swipe or tap ‹ ›"
+            return (f'<div class="pm-nav ft-peek-nav"><b>{pd.Timestamp(f"{ym}-01"):%B %Y}</b><span>{hint}</span></div>' + body)
+        _swipe_peeks(_pm_peek(prev_ym), _pm_peek(next_ym), prev_ym, next_ym)
         n1, n2, n3 = st.columns([0.55, 3, 0.55], vertical_alignment="center")
         with n1:
             st.button("‹", key="pm_prev_btn", disabled=prev_ym is None, on_click=_set_pm_month, args=(prev_ym,), **FULL)
@@ -6087,7 +6890,7 @@ def render_month_prediction():
             _render_past_month_card(pi, sel, prev_ym, next_ym)
 
 
-def _render_past_month_card(pi, ym, prev_ym, next_ym):
+def _past_month_card_html(pi, ym, prev_ym, next_ym):
     cur_ym = TODAY.strftime("%Y-%m")
     a = _month_actuals(pi, ym)
     pa = _month_actuals(pi, prev_ym) if prev_ym else None
@@ -6113,8 +6916,8 @@ def _render_past_month_card(pi, ym, prev_ym, next_ym):
     else:
         cmp_txt = ""
     note = f"{mname} in full: {a['n']} expenses, net {fmt_ils(net, signed=True)}. {cmp_txt} Counted with your prediction settings."
-    st.markdown(squash_html(f"""
-        <div class="ft-card pm-card">
+    return squash_html(f"""
+        <div class="ft-card pm-card" data-ftid="{ym}">
           <div class="row-head"><span>{mname}: actual</span><span class="cert done">Final</span></div>
           <div class="pm-grid">
             <div class="pm-cell"><div class="pm-lbl">Expenses</div><div class="pm-val">₪{a['exp']:,.0f}</div>{deltas('exp', False)}</div>
@@ -6122,7 +6925,16 @@ def _render_past_month_card(pi, ym, prev_ym, next_ym):
             <div class="pm-cell"><div class="pm-lbl">Month-end bank</div><div class="pm-val">₪{a['bank_end']:,.0f}</div>{deltas('bank_end', True)}</div>
           </div>
           <div class="pm-note">{esc(note)}</div>
-        </div>"""), unsafe_allow_html=True)
+        </div>""")
+
+
+def _render_past_month_card(pi, ym, prev_ym, next_ym):
+    st.markdown(_past_month_card_html(pi, ym, prev_ym, next_ym), unsafe_allow_html=True)
+    cur_ym = TODAY.strftime("%Y-%m")
+    a = _month_actuals(pi, ym)
+    pa = _month_actuals(pi, prev_ym) if prev_ym else None
+    na = _month_actuals(pi, next_ym) if (next_ym and next_ym != cur_ym) else None
+    mname = pd.Timestamp(f"{ym}-01").strftime("%B")
     cats = a["cats"][a["cats"] >= 1].sort_values(ascending=False)
     if cats.empty:
         return
@@ -6147,11 +6959,11 @@ def _render_past_month_card(pi, ym, prev_ym, next_ym):
         st.markdown('<div class="pm-cats">' + "".join(rows) + "</div>", unsafe_allow_html=True)
 
 
-def _render_current_month_card(pi, prev_ym):
+def _current_month_card_html(pi, prev_ym):
     pr = _memo("predict_month", (pi["sig"], TODAY), lambda: predict_current_month(pi, TODAY))
     mname = pd.Timestamp(f"{pr['cur_ym']}-01").strftime("%B")
     if not pr["hist"]:
-        return
+        return ""
     pa = _month_actuals(pi, prev_ym) if prev_ym else None
     e_lbl, e_cls = certainty_label(pr["exp_band"], pr["exp_pred"])
     i_lbl, i_cls = certainty_label(pr["inc_band"], pr["inc_pred"])
@@ -6182,8 +6994,8 @@ def _render_current_month_card(pi, prev_ym):
     def vs(val, key, up_good):
         return f'<div class="pm-sub">{_pm_delta(val, pa[key], prev_ym, up_good)}</div>' if pa is not None else ""
 
-    st.markdown(squash_html(f"""
-        <div class="ft-card pm-card">
+    return squash_html(f"""
+        <div class="ft-card pm-card" data-ftid="{pr['cur_ym']}">
           <div class="row-head"><span>{mname}: so far → expected</span><span class="cert {worst[1]}">{worst[0]} certainty</span></div>
           <div class="pm-grid">
             <div class="pm-cell"><div class="pm-lbl">Expenses</div><div class="pm-val">₪{pr['exp_pred']:,.0f}</div>
@@ -6195,7 +7007,17 @@ def _render_current_month_card(pi, prev_ym):
           </div>
           <div class="ft-bar-bg" style="margin-top:8px;"><div class="ft-bar" style="width:{pct:.1f}%;background:#ef4444;"></div></div>
           <div class="pm-note">{note}</div>
-        </div>"""), unsafe_allow_html=True)
+        </div>""")
+
+
+def _render_current_month_card(pi, prev_ym):
+    html_card = _current_month_card_html(pi, prev_ym)
+    if not html_card:
+        return
+    st.markdown(html_card, unsafe_allow_html=True)
+    pr = _memo("predict_month", (pi["sig"], TODAY), lambda: predict_current_month(pi, TODAY))
+    mname = pd.Timestamp(f"{pr['cur_ym']}-01").strftime("%B")
+    pa = _month_actuals(pi, prev_ym) if prev_ym else None
     if pr["cats"]:
         with st.expander(f"{mname} by category"):
             rows = []
@@ -6932,24 +7754,17 @@ elif active_tab == "Trips":
                     with tn3:
                         st.button("›", key="trip_next_btn", on_click=_open_trip, args=(_next_t,), help=f"Next: {_next_t}", **FULL)
 
+                    def _trip_peek(name):
+                        j = _order.index(name)
+                        nav = f'<div class="pm-nav ft-peek-nav"><span>Trip {j + 1} of {len(_order)} · swipe left or right</span></div>'
+                        return nav + (_trip_hero_html(name) or f'<div class="ft-card" data-ftid="{esc(name)}"><b>{esc(name)}</b></div>')
+                    _swipe_peeks(_trip_peek(_prev_t), _trip_peek(_next_t), _prev_t, _next_t)
+
                 if not trip_tx.empty:
                     t_sum = float(trip_tx["amount"].sum())
                     min_dt, max_dt = trip_tx["date_dt"].min(), trip_tx["date_dt"].max()
                     span_days = max(1, int((max_dt - min_dt).days) + 1) if (pd.notna(min_dt) and pd.notna(max_dt)) else 1
-                    st.markdown(
-                        f"""
-                        <div class="fintech-hero">
-                            <div class="hero-subtitle">{esc(sel_trip_view)} • {fmt_short_date(trip_tx['date'].min())} → {fmt_short_date(trip_tx['date'].max())}</div>
-                            <div class="hero-balance"><span>₪{t_sum:,.0f}</span><span class="hero-badge">{len(trip_tx)} tx</span></div>
-                            <div class="hero-kpi-strip">
-                                <div class="hero-kpi-item"><div class="hero-kpi-label">Days</div><div class="hero-kpi-val">{span_days}</div></div>
-                                <div class="hero-kpi-item"><div class="hero-kpi-label">Daily Avg</div><div class="hero-kpi-val">₪{t_sum / span_days:,.0f}</div></div>
-                                <div class="hero-kpi-item"><div class="hero-kpi-label">Categories</div><div class="hero-kpi-val">{trip_tx['category'].nunique()}</div></div>
-                            </div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
+                    st.markdown(_trip_hero_html(sel_trip_view), unsafe_allow_html=True)
                     if trip_meta.get("notes"):
                         st.caption(f"{trip_meta['notes']}")
 

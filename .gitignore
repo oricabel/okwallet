@@ -7,3 +7,4 @@
 *.csv
 *.pdf
 __pycache__/
+fx_rates_cache.json
