@@ -30,8 +30,76 @@ import streamlit.components.v1 as components
 # ==============================================================================
 # 0. VERSION
 # ==============================================================================
-APP_VERSION = "41.0"
-APP_BUILD_DATE = "2026-12-03"
+APP_VERSION = "44.0"
+APP_BUILD_DATE = "2026-12-05"
+
+# Web3Forms access key for "Add a suggestion" (web3forms.com). It can only send mail to the
+# address it was created for, so it is safe in the public phone app. Empty = not connected yet.
+WEB3FORMS_KEY = "81bccb79-37cc-4d2d-9a38-172a73d60904"
+
+# Short update history for the "What's new" pop-up (newest first). Full details: CHANGELOG.md.
+WHATS_NEW = [
+    ("44.0", "2026-12-05", [
+        "New \"What's new\" window: opens once after each update, and any time from the version button at the bottom of the menu.",
+        "New \"Add a suggestion\" button in the menu: write an idea for a future update and send it to the developer.",
+        "The bottom of the menu keeps clear of the phone's own buttons.",
+    ]),
+    ("43.0", "2026-12-05", [
+        "Faster taps: months on Home, trips and Goals redraw only the part you touch.",
+        "Recurring cards open instantly, without waiting for the server.",
+        "Estimates are remembered until your data or settings change.",
+        "Much less data is sent per tap.",
+    ]),
+    ("42.0", "2026-12-05", [
+        "Data source cards open on tap, with their settings inside.",
+        "Swiping between months or trips slides the card with your finger.",
+        "Cards and lists open with a short drop-down animation.",
+        "Bigger OKwallet title; number and date boxes fixed in dark mode.",
+    ]),
+    ("41.0", "2026-12-03", [
+        "Credit card bills are no longer counted twice when the card's own statement is imported.",
+        "Home: swipe the This month card to see past months, compared with their neighbours.",
+        "Trips: swipe between trips; it wraps around.",
+        "Readability fixes in dark mode, and the app keeps clear of the phone's bottom buttons.",
+    ]),
+    ("40.1", "2026-12-03", [
+        "Recurring finds bills by name instead of by schedule, so uneven bills like electricity show up.",
+        "Goal priority, edit and delete moved into the open goal card.",
+    ]),
+    ("40.0", "2026-12-03", [
+        "FinTrack is now OKwallet.",
+        "New offline phone app: installs from the home screen and keeps all data on the phone.",
+        "One-file full backup and restore.",
+    ]),
+    ("39.1", "2026-12-02", [
+        "Tabs keep their filters and settings when you come back.",
+        "The app no longer falls asleep in the background.",
+        "No more jumbled screen while switching tabs.",
+    ]),
+    ("39.0", "2026-12-02", [
+        "Data sources: mark cards, set their payment day and credit ceiling.",
+        "Card charges count on the card's payment day; enter your bank balance to see free cash.",
+        "Home: new This month card with expected totals and certainty.",
+    ]),
+    ("38.0", "2026-11-30", [
+        "Half-screen side menu with swipe gestures and small settings windows.",
+        "Add any bank or card statement as a new data source.",
+        "Error bars on forecasts come from your own data.",
+    ]),
+    ("37.0", "2026-11-29", [
+        "Categories by Month shows every category.",
+        "Activity: tap column headers to sort.",
+        "Goals are funded strictly by priority; new budget history.",
+    ]),
+    ("36.1", "2026-11-29", [
+        "Fixed a crash after using the chart range sliders.",
+    ]),
+    ("36.0", "2026-11-29", [
+        "Side menu replaces the tab grid; tappable transaction cards.",
+        "Goal priorities with a cash-flow simulation and ways to reach each goal.",
+        "New Budgets and Recurring tabs, and CSV export.",
+    ]),
+]
 
 # ==============================================================================
 # 1. APP CONFIGURATION & STATE INITIALIZATION
@@ -127,6 +195,28 @@ def _rerun_app():
         st.rerun(scope="app")
     except TypeError:
         st.rerun()
+
+
+def _fragment_guard():
+    """Start of every fragment: if data was written since the last full run, redraw the whole app instead."""
+    if st.session_state.get("_data_changed"):
+        st.session_state["_data_changed"] = False
+        _rerun_app()
+
+
+def _memo(name, key, fn):
+    """Remembers a result for this session until the data changes (or the inputs in `key` do)."""
+    store = st.session_state.setdefault("_memo", {})
+    try:
+        stamp = os.path.getmtime(SQLITE_DB)
+    except OSError:
+        stamp = 0
+    full = (name, stamp, key)
+    if full not in store:
+        if len(store) > 80:
+            store.clear()
+        store[full] = fn()
+    return store[full]
 
 
 def _sync_widget_to_state(state_key, widget_key):
@@ -371,6 +461,14 @@ div[data-testid="stElementContainer"]:has(> iframe[title="st.iframe"]) {
     margin: 0 !important;
 }
 
+/* ...except the status line of "Add a suggestion", the only iframe inside a pop-up */
+[role="dialog"] div[data-testid="stElementContainer"]:has(> iframe[title="st.iframe"]) {
+    position: static !important; width: 100% !important; height: auto !important; overflow: visible !important;
+}
+.sg-err { color: #ef4444 !important; font-size: 0.85rem; font-weight: 600; }
+[role="dialog"] iframe[title="st.iframe"] { height: 66px !important; }
+[role="dialog"] textarea::placeholder { color: var(--text-sub) !important; opacity: 0.8 !important; }
+
 /* Hidden marker elements create no extra gap */
 div[data-testid="stElementContainer"]:has(> div[data-testid="stMarkdown"] .ft-marker) { display: none !important; }
 
@@ -429,6 +527,9 @@ div[data-testid="stTextInput"] div[data-baseweb="base-input"],
 div[data-testid="stTextInput"] input,
 div[data-testid="stTextInputRootElement"],
 div[data-testid="stTextAreaRootElement"],
+div[data-testid="stNumberInputContainer"],
+div[data-testid="stDateInputField"],
+div[data-testid="stDateTimeInputField"],
 div[data-testid="stTextArea"] textarea,
 div[data-testid="stDateInput"] div[data-baseweb="input"],
 div[data-testid="stDateInput"] div[data-baseweb="base-input"],
@@ -558,7 +659,7 @@ div[data-testid="stToggle"] label, div[data-testid="stToggle"] p { color: var(--
 div[data-testid="stCheckbox"] { margin: 0 !important; }
 
 /* ---------- Header with ☰ menu button ---------- */
-.app-title-hdr { margin: 0; padding: 0; display: flex; align-items: baseline; gap: 7px; font-size: 1.5rem; font-weight: 800; line-height: 1.2; }
+.app-title-hdr { margin: 0; padding: 0; display: flex; align-items: baseline; gap: 8px; font-size: 1.95rem; font-weight: 800; line-height: 1.15; }
 .app-title-hdr .name { letter-spacing: -0.02em; }
 .app-title-hdr .tab { font-size: 0.80rem; font-weight: 600; color: var(--text-sub) !important; }
 div[data-testid="stHorizontalBlock"]:has(.app-title-hdr) { margin-bottom: 4px !important; }
@@ -598,7 +699,7 @@ BLK(side-drawer-marker) {
     background: var(--bg-menu) !important;
     border-left: 1px solid var(--menu-border) !important;
     box-shadow: var(--shadow) !important;
-    padding: calc(10px + var(--safe-t)) 8px calc(30px + var(--safe-b)) 8px !important;
+    padding: calc(10px + var(--safe-t)) 8px calc(12px + var(--safe-b)) 8px !important;
     gap: 0.2rem !important;
     box-sizing: border-box !important;
     animation: ftSlideIn 0.18s ease-out;
@@ -607,8 +708,38 @@ BLK(side-drawer-marker) {
 @keyframes ftSlideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
 .drawer-title { font-size: 1.02rem; font-weight: 800; letter-spacing: -0.01em; padding-left: 6px; line-height: 1.9rem; }
 .drawer-section { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-sub) !important; margin: 4px 0 0 4px; padding-top: 6px; border-top: 1px solid var(--border-col); line-height: 1.3; }
-.drawer-foot { font-size: 0.62rem; color: var(--text-sub) !important; }
-BLK(side-drawer-marker) > div[data-testid="stElementContainer"]:has(.drawer-foot) { position: absolute !important; left: 14px !important; bottom: calc(10px + var(--safe-b)) !important; width: auto !important; }
+/* Menu footer: version / What's new pill + Add a suggestion. In the page flow, pushed to the bottom,
+   above the phone's own buttons (the drawer's bottom padding includes --safe-b). */
+BLK(side-drawer-marker) > div:has(.drawer-foot-box) { margin-top: auto !important; flex: 0 0 auto !important; }
+BLK(drawer-foot-box) { flex-flow: row wrap !important; align-items: center !important; gap: 7px 8px !important;
+    border-top: 1px solid var(--border-col); padding: 9px 4px 0 4px !important; }
+BLK(drawer-foot-box) > div { width: auto !important; flex: 0 0 auto !important; margin: 0 !important; }
+BLK(drawer-foot-box) > div.st-key-menu_suggest_btn, BLK(drawer-foot-box) > div:has(.st-key-menu_suggest_btn),
+BLK(drawer-foot-box) > div.st-key-menu_whatsnew_btn, BLK(drawer-foot-box) > div:has(.st-key-menu_whatsnew_btn) { flex: 1 0 100% !important; width: 100% !important; }
+BLK(drawer-foot-box) .st-key-menu_suggest_btn button, BLK(drawer-foot-box) .st-key-menu_whatsnew_btn button { width: 100% !important; }
+.stApp BLK(drawer-foot-box) .st-key-menu_whatsnew_btn button {
+    min-height: 0 !important; height: auto !important; padding: 7px 10px !important; border-radius: 999px !important;
+    border: 1px solid var(--sel-border) !important; background: var(--sel-bg) !important;
+    box-shadow: none !important;
+}
+.stApp BLK(drawer-foot-box) .st-key-menu_whatsnew_btn button p,
+.stApp BLK(drawer-foot-box) .st-key-menu_whatsnew_btn button span { font-size: 0.8rem !important; font-weight: 600 !important; color: var(--accent-line) !important; line-height: 1.2 !important; }
+.stApp BLK(drawer-foot-box) .st-key-menu_suggest_btn button {
+    min-height: 0 !important; height: auto !important; padding: 7px 10px !important; border-radius: 8px !important;
+    border: 1px solid var(--border-col) !important; background: transparent !important; box-shadow: none !important;
+}
+.stApp BLK(drawer-foot-box) .st-key-menu_suggest_btn button p,
+.stApp BLK(drawer-foot-box) .st-key-menu_suggest_btn button span { font-size: 0.8rem !important; font-weight: 500 !important; color: var(--menu-text) !important; }
+.stApp BLK(drawer-foot-box) button:hover { filter: brightness(1.08); }
+/* What's new pop-up */
+.wn-list { display: flex; flex-direction: column; gap: 14px; }
+.wn-item { border: 1px solid var(--border-col); border-radius: 12px; padding: 10px 12px; background: var(--bg-elevated); }
+.wn-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.wn-ver { font-weight: 700; font-size: 0.95rem; color: var(--text-main) !important; }
+.wn-date { font-size: 0.75rem; color: var(--text-sub) !important; }
+.wn-new { font-size: 0.66rem; font-weight: 700; color: var(--accent-line) !important; border: 1px solid var(--primary-bg); border-radius: 999px; padding: 1px 7px; margin-left: auto; }
+.wn-item ul { margin: 0 0 0 1.1rem !important; padding: 0 !important; }
+.wn-item li { font-size: 0.84rem; line-height: 1.4; color: var(--text-main) !important; margin: 2px 0 !important; }
 BLK(side-drawer-marker) div[data-testid="stMarkdownContainer"]:has(.drawer-section),
 BLK(side-drawer-marker) div[data-testid="stMarkdownContainer"]:has(.drawer-title) { margin-bottom: 0 !important; }
 BLK(side-drawer-marker) > div[data-testid="stHorizontalBlock"]:first-of-type { margin-bottom: 4px !important; padding-bottom: 6px; border-bottom: 1px solid var(--border-col); gap: 0.15rem !important; }
@@ -1047,6 +1178,55 @@ BLK(title-row) div[data-testid="stMarkdownContainer"] { margin-bottom: 0 !import
 
 /* ---------- Data sources ---------- */
 .ds-card { margin-bottom: 2px; }
+.ds-hint { margin-top: 6px; font-size: 0.74rem; font-weight: 600; color: var(--sel-border) !important; }
+.ds-card.ds-open { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom-color: transparent; margin-bottom: 0; }
+div[data-testid="stNumberInput"] button[data-testid^="stNumberInputStep"] { background-color: var(--bg-elevated) !important; color: var(--text-main) !important; }
+BLK(ds-open-wrap) { margin-bottom: 0 !important; }
+div[class*="st-key-ds_ctrl_"] {
+    margin-top: -0.32rem !important; margin-bottom: 6px !important;
+    background: var(--bg-card); border: 1px solid var(--border-col); border-top: 1px dashed var(--border-col);
+    border-radius: 0 0 14px 14px; padding: 8px 10px 10px 10px; box-sizing: border-box;
+}
+/* Pop-ups sit outside .stApp on newer Streamlit: tap cards there need their invisible overlay button too */
+div[data-testid="stDialog"] BLK(tap-card) .stButton,
+div[data-testid="stDialog"] BLK(tap-card) .stButton > div,
+div[data-testid="stDialog"] BLK(tap-card) .stButton button {
+    width: 100% !important; height: 100% !important; min-height: 100% !important;
+    opacity: 0 !important; cursor: pointer !important; margin: 0 !important; padding: 0 !important;
+}
+div[data-testid="stDialog"] BLK(tap-card) { margin-bottom: 6px !important; }
+
+/* ---------- Opening animations: what opens drops down, rows cascade in ---------- */
+@keyframes ftDrop {
+    from { opacity: 0; transform: translateY(-6px); clip-path: inset(0 0 100% 0 round 12px); }
+    to { opacity: 1; transform: none; clip-path: inset(0 0 0 0 round 0); }
+}
+@keyframes ftRow { from { opacity: 0; transform: translateY(-7px); } to { opacity: 1; transform: none; } }
+[data-testid="stExpanderDetails"],
+div[class*="st-key-goal_ctrl_"], div[class*="st-key-ds_ctrl_"],
+.goal-tips, .rec-tx-list {
+    animation: ftDrop 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    transform-origin: top center;
+}
+[data-testid="stExpanderDetails"] > div > div[data-testid="stVerticalBlock"] > div,
+.pm-cats > .pm-cat, .rec-tx-list > .rec-tx, .goal-tips li,
+div[class*="st-key-trip_jump_"] {
+    animation: ftRow 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.pm-cats > .pm-cat:nth-child(2), .rec-tx-list > .rec-tx:nth-child(2), .goal-tips li:nth-child(2) { animation-delay: 0.03s; }
+.pm-cats > .pm-cat:nth-child(3), .rec-tx-list > .rec-tx:nth-child(3), .goal-tips li:nth-child(3) { animation-delay: 0.06s; }
+.pm-cats > .pm-cat:nth-child(4), .rec-tx-list > .rec-tx:nth-child(4), .goal-tips li:nth-child(4) { animation-delay: 0.09s; }
+.pm-cats > .pm-cat:nth-child(5), .rec-tx-list > .rec-tx:nth-child(5), .goal-tips li:nth-child(5) { animation-delay: 0.12s; }
+.pm-cats > .pm-cat:nth-child(6), .rec-tx-list > .rec-tx:nth-child(6) { animation-delay: 0.15s; }
+.pm-cats > .pm-cat:nth-child(7), .rec-tx-list > .rec-tx:nth-child(7) { animation-delay: 0.18s; }
+.pm-cats > .pm-cat:nth-child(8), .rec-tx-list > .rec-tx:nth-child(8) { animation-delay: 0.21s; }
+.pm-cats > .pm-cat:nth-child(n+9), .rec-tx-list > .rec-tx:nth-child(n+9) { animation-delay: 0.24s; }
+/* Swipe slides: the moving block is clipped so it never pushes the page sideways */
+div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] .ft-swipe-zone) { will-change: transform; }
+@media (prefers-reduced-motion: reduce) {
+    [data-testid="stExpanderDetails"], div[class*="st-key-goal_ctrl_"], div[class*="st-key-ds_ctrl_"], .goal-tips, .rec-tx-list,
+    .pm-cats > .pm-cat, .rec-tx-list > .rec-tx, .goal-tips li, div[class*="st-key-trip_jump_"] { animation: none !important; }
+}
 .ds-line { font-size: 0.74rem; color: var(--text-sub) !important; line-height: 1.45; }
 .ds-kind { font-size: 0.66rem !important; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--bg-elevated); color: var(--text-sub) !important; }
 .ds-kind.card { background: rgba(37, 99, 235, 0.14); color: var(--sel-border) !important; }
@@ -1067,6 +1247,14 @@ BLK(title-row) div[data-testid="stMarkdownContainer"] { margin-bottom: 0 !import
 .rec-amt { font-size: 0.90rem; font-weight: 800; }
 .rec-chev { flex-shrink: 0; color: var(--text-sub) !important; font-size: 0.8rem; }
 .rec-tx-list { margin: -2px 0 8px 10px; padding: 4px 10px; }
+.rec-det { margin-bottom: 6px; }
+.rec-det > summary { list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.rec-det > summary::-webkit-details-marker { display: none; }
+.rec-det > summary .rec-card { margin-bottom: 0; transition: border-color 0.15s, background 0.15s; }
+.rec-det > summary:hover .rec-card, .rec-det[open] > summary .rec-card { border-color: var(--sel-border); }
+.rec-det[open] > .rec-tx-list { margin-top: 6px; }
+.rec-chev { transition: transform 0.2s ease; }
+.rec-det[open] .rec-chev { transform: rotate(90deg); }
 .rec-tx { display: flex; align-items: center; gap: 8px; font-size: 0.76rem; padding: 4px 0; border-top: 1px dashed var(--border-col); }
 .rec-tx:first-child { border-top: none; }
 .rec-tx-date { flex-shrink: 0; width: 58px; color: var(--text-sub) !important; }
@@ -1076,16 +1264,24 @@ BLK(title-row) div[data-testid="stMarkdownContainer"] { margin-bottom: 0 !import
 """
 
 
+_BASE_CSS_FULL = re.sub(r"BLK\(([\w-]+)\)", lambda m: _blk(m.group(1)), _BASE_CSS)
+_BASE_CSS_ID = hashlib.md5(_BASE_CSS_FULL.encode("utf-8")).hexdigest()[:10]
+
+
 def inject_theme_css(dark_mode: bool):
+    """The big style sheet goes to the phone once per visit (the helper script keeps a copy in the page);
+    later taps only send the light / dark colours."""
     t = THEMES["dark" if dark_mode else "light"]
     root_vars = "".join(f"--{k.replace('_', '-')}: {v};" for k, v in t.items())
-    css = re.sub(r"BLK\(([\w-]+)\)", lambda m: _blk(m.group(1)), _BASE_CSS)
-    st.markdown(f"<style>:root, .stApp {{{root_vars}}}{css}</style>", unsafe_allow_html=True)
+    if st.session_state.get("_css_sent") == _BASE_CSS_ID:
+        st.markdown(f"<style>:root, .stApp {{{root_vars}}}</style>", unsafe_allow_html=True)
+    else:
+        st.markdown(f"<style>:root, .stApp {{{root_vars}}}{_BASE_CSS_FULL}</style>", unsafe_allow_html=True)
 
 
 # Helper code is installed ONCE into the main page (not the iframe), so its listeners survive the
 # iframe being replaced on every Streamlit rerun. Each rerun only updates the theme and re-runs the hooks.
-_UX_CORE_VERSION = "41.0-1"
+_UX_CORE_VERSION = "42.0-1"
 _UX_CORE_JS = r"""
 (function() {
     const win = window;
@@ -1312,6 +1508,7 @@ _UX_CORE_JS = r"""
     }
 
     function runAll() {
+        if (win.__ftSlideCheck) win.__ftSlideCheck();
         watchTabSwitch();
         clearSwipeStyles();
         pinWidgetLocale();
@@ -1376,9 +1573,10 @@ _UX_CORE_JS = r"""
             if (sw.ok && sw.zoneEl && e.touches.length === 1) {
                 const zdx = e.touches[0].clientX - sw.x, zdy = e.touches[0].clientY - sw.y;
                 if (Math.abs(zdx) > 10 && Math.abs(zdx) > Math.abs(zdy)) {
-                    sw.zoneEl.dataset.ftSwipe = '1';
+                    sw.zoneEl.dataset.ftSlide = '1';
                     sw.zoneEl.style.setProperty('transition', 'none', 'important');
-                    sw.zoneEl.style.setProperty('transform', 'translateX(' + (zdx * 0.4) + 'px)', 'important');
+                    sw.zoneEl.style.setProperty('transform', 'translateX(' + (zdx * 0.85) + 'px)', 'important');
+                    sw.zoneEl.style.setProperty('opacity', String(Math.max(0.35, 1 - Math.abs(zdx) / 420)), 'important');
                 }
                 return;
             }
@@ -1397,9 +1595,15 @@ _UX_CORE_JS = r"""
             const drawer = sw.drawer;
             const zone = sw.zone, zoneEl = sw.zoneEl;
             sw.zone = null; sw.zoneEl = null;
-            if (zoneEl) {
-                zoneEl.style.setProperty('transition', 'transform 0.15s ease-out', 'important');
+            // A swipe that is too short springs back; a real one is finished by the slide in the click handler
+            const cc = e.changedTouches && e.changedTouches[0];
+            const zdx = cc ? cc.clientX - sw.x : 0, zdy = cc ? cc.clientY - sw.y : 0;
+            const zHoriz = Math.abs(zdx) >= 50 && Math.abs(zdx) > Math.abs(zdy) * 1.4 && (Date.now() - sw.t) < 900;
+            if (zoneEl && !zHoriz) {
+                zoneEl.style.setProperty('transition', 'transform 0.2s ease-out, opacity 0.2s ease-out', 'important');
                 zoneEl.style.removeProperty('transform');
+                zoneEl.style.removeProperty('opacity');
+                win.setTimeout(function() { if (!win.__ftSlide) { zoneEl.style.removeProperty('transition'); delete zoneEl.dataset.ftSlide; } }, 260);
             }
             if (!c) { if (drawer) drawer.style.removeProperty('transform'); return; }
             const dx = c.clientX - sw.x, dy = c.clientY - sw.y;
@@ -1416,13 +1620,79 @@ _UX_CORE_JS = r"""
             } else if (horiz && zone) {
                 const k = dx < 0 ? zone.getAttribute('data-next') : zone.getAttribute('data-prev');
                 const b = k ? doc.querySelector('.st-key-' + k + ' button') : null;
-                if (b && !b.disabled) b.click();
+                if (b && !b.disabled) {
+                    b.click();
+                } else if (zoneEl) {
+                    zoneEl.style.setProperty('transition', 'transform 0.2s ease-out, opacity 0.2s ease-out', 'important');
+                    zoneEl.style.removeProperty('transform');
+                    zoneEl.style.removeProperty('opacity');
+                }
             } else if (horiz && dx < 0) {
                 clickKey('menu_btn');
             }
         };
         doc.addEventListener('touchend', endSwipe, { passive: true, capture: true });
         doc.addEventListener('touchcancel', endSwipe, { passive: true, capture: true });
+    }
+
+    // 4b. Slides between months / trips
+    const zoneBlock = function(mk) { return mk ? mk.closest('div[data-testid="stVerticalBlock"]') : null; };
+    const zoneMarkerFor = function(key) {
+        return doc.querySelector('.ft-swipe-zone[data-next="' + key + '"], .ft-swipe-zone[data-prev="' + key + '"]');
+    };
+    const clearSlide = function(el) {
+        if (!el) return;
+        ['transition', 'transform', 'opacity'].forEach(function(p) { el.style.removeProperty(p); });
+        delete el.dataset.ftSlide;
+    };
+    win.__ftSlideCheck = function() {
+        const sl = win.__ftSlide;
+        if (!sl) return;
+        const mk = zoneMarkerFor(sl.key);
+        const blk = zoneBlock(mk);
+        const timedOut = Date.now() - sl.t > 3000;
+        if (!blk || timedOut) {
+            clearSlide(blk || sl.blk);
+            win.__ftSlide = null;
+            return;
+        }
+        if (blk.textContent === sl.snap || sl.inProgress) return;
+        sl.inProgress = true;
+        // Let the rest of the new content arrive, then bring it in from the opposite side
+        win.setTimeout(function() {
+            const b2 = zoneBlock(zoneMarkerFor(sl.key)) || blk;
+            b2.dataset.ftSlide = '1';
+            b2.style.setProperty('transition', 'none', 'important');
+            b2.style.setProperty('transform', 'translateX(' + (-sl.dir * 55) + '%)', 'important');
+            b2.style.setProperty('opacity', '0', 'important');
+            void b2.offsetWidth;
+            b2.style.setProperty('transition', 'transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s ease-out', 'important');
+            b2.style.setProperty('transform', 'translateX(0)', 'important');
+            b2.style.setProperty('opacity', '1', 'important');
+            win.setTimeout(function() { clearSlide(b2); }, 320);
+            win.__ftSlide = null;
+        }, Math.max(50, 200 - (Date.now() - sl.t)));
+    };
+    if (!win.__ftSlideBound) {
+        win.__ftSlideBound = true;
+        doc.addEventListener('click', function(e) {
+            const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+            if (!btn || btn.disabled) return;
+            const holder = btn.closest('[class*="st-key-"]');
+            if (!holder) return;
+            const kc = Array.prototype.find.call(holder.classList, function(c) { return c.indexOf('st-key-') === 0; });
+            if (!kc) return;
+            const key = kc.slice(7);
+            const mk = zoneMarkerFor(key);
+            const blk = zoneBlock(mk);
+            if (!blk) return;
+            const dir = mk.getAttribute('data-next') === key ? -1 : 1;   // next: content leaves to the left
+            win.__ftSlide = { key: key, dir: dir, snap: blk.textContent, t: Date.now(), blk: blk };
+            blk.dataset.ftSlide = '1';
+            blk.style.setProperty('transition', 'transform 0.18s cubic-bezier(0.4, 0, 1, 1), opacity 0.18s ease-in', 'important');
+            blk.style.setProperty('transform', 'translateX(' + (dir * 105) + '%)', 'important');
+            blk.style.setProperty('opacity', '0', 'important');
+        }, true);
     }
 
     // 5. Scroll to the transaction you jumped to from Home / Trips / Recurring
@@ -1454,9 +1724,20 @@ _UX_BOOT_JS = r"""
             win.dispatchEvent(new win.Event('languagechange'));
         }
     } catch (err) {}
-    if (win.__ftCoreVersion !== __CORE_VER_JSON__) {
+    // The style sheet and the helper code come only with the first draw of a visit; keep them in the page
+    const baseCss = __BASE_CSS_JSON__;
+    if (baseCss) {
+        let el = doc.getElementById('ft-base-css');
+        if (!el) { el = doc.createElement('style'); el.id = 'ft-base-css'; doc.head.appendChild(el); }
+        if (el.getAttribute('data-ver') !== __BASE_CSS_VER_JSON__) {
+            el.textContent = baseCss;
+            el.setAttribute('data-ver', __BASE_CSS_VER_JSON__);
+        }
+    }
+    const coreSrc = __CORE_JSON__;
+    if (coreSrc && win.__ftCoreVersion !== __CORE_VER_JSON__) {
         const s = doc.createElement('script');
-        s.textContent = __CORE_JSON__;
+        s.textContent = coreSrc;
         doc.head.appendChild(s);
     }
     if (win.__ftRunAll) win.__ftRunAll();
@@ -1484,15 +1765,21 @@ def inject_mobile_ux_scripts(dark_mode=False, jump_to_activity=False, jump_to_tx
     """Keyboard-free dropdowns, sticky Analytics chart, slider long-press reveal, and Activity jump scrolling."""
     t = THEMES["dark" if dark_mode else "light"]
     jump_val = json.dumps(_safe_dom_key(jump_to_tx_key)) if (jump_to_activity and jump_to_tx_key) else "null"
-    core = _UX_CORE_JS.replace("__CORE_VER__", _UX_CORE_VERSION)
+    first = st.session_state.get("_css_sent") != _BASE_CSS_ID or st.session_state.get("_core_sent") != _UX_CORE_VERSION
+    core = _UX_CORE_JS.replace("__CORE_VER__", _UX_CORE_VERSION) if first else ""
+    base_css = _BASE_CSS_FULL if first else ""
     js = (
         _UX_BOOT_JS.replace("__THEME_JSON__", json.dumps(t))
         .replace("__CORE_VER_JSON__", json.dumps(_UX_CORE_VERSION))
         .replace("__JUMP_KEY__", jump_val)
         .replace("__URL_STATE__", json.dumps(str(url_state or "")))
         .replace("__OFFLINE_APP__", "true" if IN_BROWSER else "false")
+        .replace("__BASE_CSS_VER_JSON__", json.dumps(_BASE_CSS_ID))
+        .replace("__BASE_CSS_JSON__", json.dumps(base_css).replace("</", "<\\/"))
         .replace("__CORE_JSON__", json.dumps(core).replace("</", "<\\/"))
     )
+    st.session_state["_css_sent"] = _BASE_CSS_ID
+    st.session_state["_core_sent"] = _UX_CORE_VERSION
     # st.iframe replaces components.html on newer Streamlit; fall back on older versions
     if hasattr(st, "iframe"):
         for h in (0, 1):
@@ -2190,6 +2477,12 @@ def _schema_tuple(schema):
 
 
 def _clear_all_db_caches():
+    # A section that redraws on its own (fragment) must reload the whole app after data changed
+    try:
+        st.session_state["_data_changed"] = True
+        st.session_state["_memo"] = {}
+    except Exception:
+        pass
     _cached_read_sqlite_namespace.clear()
     _cached_load_merged_db.clear()
     _cached_load_preprocessed_data.clear()
@@ -4693,6 +4986,7 @@ if not st.session_state.get("_url_state_read"):
             if _k in st.session_state:
                 st.session_state["_keep_" + _k] = st.session_state[_k]
 
+st.session_state["_data_changed"] = False  # a full run reloads everything
 dark_mode = bool(st.session_state["dark_mode"])
 inject_theme_css(dark_mode)
 THEME = get_theme()
@@ -4761,7 +5055,12 @@ def render_side_menu():
             st.markdown('<div class="drawer-section">Settings</div>', unsafe_allow_html=True)
             for dkey, dlbl in MENU_SETTINGS:
                 st.button(dlbl, key=f"menu_dlg_{dkey}", on_click=_open_menu_dialog, args=(dkey,), **FULL)
-        st.markdown(f'<div class="drawer-foot">OKwallet V{APP_VERSION} · {APP_BUILD_DATE}</div>', unsafe_allow_html=True)
+        with st.container():
+            marker("drawer-foot-box")
+            st.button(f"V{APP_VERSION} · What's new", key="menu_whatsnew_btn", icon=":material/auto_awesome:",
+                      on_click=_open_menu_dialog, args=("whatsnew",), **FULL)
+            st.button("Add a suggestion", key="menu_suggest_btn", icon=":material/lightbulb:",
+                      on_click=_open_menu_dialog, args=("suggest",), **FULL)
 
 
 @st.dialog("Bank balance")
@@ -4845,6 +5144,10 @@ def open_sync_dialog():
         st.caption(f"Saved locally ({gh['msg']})")
 
 
+def _toggle_ds_open(acct):
+    st.session_state["ds_open"] = None if st.session_state.get("ds_open") == acct else acct
+
+
 @st.dialog("Data sources", width="large")
 def open_sources_dialog():
     if st.button("Add a new data source", key="ds_add_btn", type="primary", **FULL):
@@ -4878,24 +5181,35 @@ def open_sources_dialog():
             else:
                 lines.append(f'<div class="ds-line">Charged this month ₪{max(0.0, cycle):,.0f} · no ceiling set</div>')
         kind = "Credit card" if cfg["is_card"] else "Account"
-        st.markdown(
-            f'<div class="ft-card ds-card"><div class="row-head"><span>{esc(a)}</span>'
+        is_open = st.session_state.get("ds_open") == a
+        hint = ("Payment day & ceiling" if cfg["is_card"] else "Account type") + (" ▴" if is_open else " ▾")
+        card_box = st.container()
+        card_box.markdown('<div class="ft-marker tap-card' + (' ds-open-wrap' if is_open else '') + '"></div>',
+                          unsafe_allow_html=True)
+        card_box.markdown(
+            f'<div class="ft-card ds-card{" ds-open" if is_open else ""}"><div class="row-head"><span>{esc(a)}</span>'
             f'<span class="ds-kind {"card" if cfg["is_card"] else ""}">{kind}{"" if cfg["saved"] else " (guessed)"}</span></div>'
-            + "".join(lines) + "</div>",
+            + "".join(lines) + f'<div class="ds-hint">{hint}</div></div>',
             unsafe_allow_html=True,
         )
-        with st.expander("Payment day & ceiling" if cfg["is_card"] else "Account type"):
-            is_card = st.checkbox("This is a credit card", value=cfg["is_card"], key=f"ds_card_{i}")
-            pday, lim = cfg["payment_day"], cfg["credit_limit"]
-            if is_card:
-                pday = mobile_selectbox("Payment day", list(range(1, 29)), index=cfg["payment_day"] - 1,
-                                        format_func=lambda d: f"{ordinal(d)} of each month", key=f"ds_pday_{i}")
-                lim = st.number_input("Credit ceiling (₪, optional, 0 = none)", min_value=0.0, value=float(cfg["credit_limit"]),
-                                      step=500.0, format="%.0f", key=f"ds_lim_{i}")
-            if st.button("Save", key=f"ds_save_{i}", **FULL):
-                save_account_setting(a, is_card, pday, lim)
-                st.session_state["open_dlg"] = "sources"
-                _rerun_app()
+        card_box.button(" ", key=f"ds_tap_{i}", on_click=_toggle_ds_open, args=(a,), **FULL)
+        if is_open:
+            with st.container(key=f"ds_ctrl_{i}"):
+                is_card = st.checkbox("This is a credit card", value=cfg["is_card"], key=f"ds_card_{i}")
+                pday, lim = cfg["payment_day"], cfg["credit_limit"]
+                if is_card:
+                    d1, d2 = st.columns(2)
+                    with d1:
+                        pday = mobile_selectbox("Payment day", list(range(1, 29)), index=cfg["payment_day"] - 1,
+                                                format_func=lambda d: f"{ordinal(d)} of each month", key=f"ds_pday_{i}")
+                    with d2:
+                        lim = st.number_input("Ceiling (₪, 0 = none)", min_value=0.0, value=float(cfg["credit_limit"]),
+                                              step=500.0, format="%.0f", key=f"ds_lim_{i}")
+                if st.button("Save", key=f"ds_save_{i}", type="primary", **FULL):
+                    save_account_setting(a, is_card, pday, lim)
+                    st.session_state["ds_open"] = None
+                    st.session_state["open_dlg"] = "sources"
+                    _rerun_app()
     if not incomes_df.empty:
         st.caption(f"All income: {fmt_short_date(incomes_df['date'].min())} → {fmt_short_date(incomes_df['date'].max())} ({len(incomes_df)} entries)")
 
@@ -5174,6 +5488,106 @@ def open_new_source_dialog():
         _rerun_app()
 
 
+def _fmt_wn_date(d):
+    try:
+        ts = pd.Timestamp(d)
+        return f"{ts.day} {ts:%b %Y}"
+    except Exception:
+        return str(d)
+
+
+@st.dialog("What's new")
+def open_whats_new_dialog():
+    parts = ['<div class="wn-list">']
+    for i, (ver, date, items) in enumerate(WHATS_NEW):
+        badge = '<span class="wn-new">Latest</span>' if i == 0 else ""
+        lis = "".join(f"<li>{html_lib.escape(t)}</li>" for t in items)
+        parts.append(
+            f'<div class="wn-item"><div class="wn-head"><span class="wn-ver">V{html_lib.escape(ver)}</span>'
+            f'<span class="wn-date">{html_lib.escape(_fmt_wn_date(date))}</span>{badge}</div><ul>{lis}</ul></div>'
+        )
+    parts.append("</div>")
+    st.markdown("".join(parts), unsafe_allow_html=True)
+
+
+def _html_snippet(code, height):
+    """Runs a small HTML/JS snippet in an iframe (st.iframe on new Streamlit, components.html on older)."""
+    if hasattr(st, "iframe"):
+        try:
+            st.iframe(code, height=height)
+            return
+        except Exception:
+            pass
+    components.html(code, height=height)
+
+
+_SUGGEST_SEND_JS = r"""<style>html,body{margin:0;background:transparent}</style><div id="m" style="font:14px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;color:__COLOR__;padding:4px 2px 0"></div>
+<script>
+(function () {
+  const p = __PAYLOAD__, m = document.getElementById("m"), w = window.parent;
+  const done = (w.__okwSuggest = w.__okwSuggest || {});
+  const show = (t) => { m.textContent = t; };
+  if (done[p.nonce]) { show(done[p.nonce]); return; }
+  if (!navigator.onLine) { show("You're offline. Your text is still in the box: send it again when you're online."); return; }
+  done[p.nonce] = "Sending…"; show(done[p.nonce]);
+  fetch("https://api.web3forms.com/submit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Accept": "application/json" },
+    body: JSON.stringify(p.body),
+  }).then((r) => r.json().catch(() => ({})).then((j) => {
+    const ok = r.ok && j && j.success !== false;
+    done[p.nonce] = ok ? "Sent. Thanks for the suggestion!"
+      : "Couldn't send it" + (j && j.message ? " (" + j.message + ")" : "") + ". Tap Send to try again.";
+    show(done[p.nonce]);
+  })).catch(() => {
+    done[p.nonce] = "Couldn't reach the mail service. Check your internet and tap Send again.";
+    show(done[p.nonce]);
+  });
+})();
+</script>"""
+
+
+def _queue_suggestion():
+    text = str(st.session_state.get("suggest_text", "")).strip()
+    if len(text) < 3:
+        st.session_state["_suggest_err"] = "Write your suggestion first."
+        return
+    st.session_state.pop("_suggest_err", None)
+    n = int(st.session_state.get("_suggest_nonce", 0)) + 1
+    st.session_state["_suggest_nonce"] = n
+    st.session_state["_suggest_payload"] = {
+        "nonce": f"s{n}_{abs(hash(text)) % 10**8}",
+        "body": {
+            "access_key": WEB3FORMS_KEY,
+            "subject": f"OKwallet suggestion (V{APP_VERSION})",
+            "from_name": "OKwallet app",
+            "message": text,
+            "app_version": APP_VERSION,
+            "app_kind": "phone (offline)" if IN_BROWSER else "online",
+        },
+    }
+
+
+@st.dialog("Add a suggestion")
+def open_suggest_dialog():
+    st.caption("What would make OKwallet better? Your idea goes straight to the developer's email.")
+    st.text_area("Your suggestion", key="suggest_text", height=150, label_visibility="collapsed",
+                 placeholder="Your idea for a future update")
+    if not WEB3FORMS_KEY:
+        st.info("Sending isn't connected yet. It will work after the next update.")
+        return
+    st.button("Send", key="suggest_send_btn", type="primary", on_click=_queue_suggestion, **FULL)
+    err = st.session_state.pop("_suggest_err", None)
+    if err:
+        st.markdown(f'<div class="sg-err">{html_lib.escape(err)}</div>', unsafe_allow_html=True)
+    payload = st.session_state.get("_suggest_payload")
+    if payload:
+        js = (_SUGGEST_SEND_JS
+              .replace("__PAYLOAD__", json.dumps(payload).replace("</", "<\\/"))
+              .replace("__COLOR__", get_theme()["text_main"]))
+        _html_snippet(js, 48)
+
+
 _MENU_DIALOGS = {
     "cash": open_cash_dialog,
     "import": open_import_dialog,
@@ -5181,10 +5595,26 @@ _MENU_DIALOGS = {
     "sources": open_sources_dialog,
     "sync": open_sync_dialog,
     "backup": open_backup_dialog,
+    "whatsnew": open_whats_new_dialog,
+    "suggest": open_suggest_dialog,
 }
 _dlg_name = st.session_state.pop("open_dlg", None)
+if _dlg_name != "suggest":
+    st.session_state.pop("_suggest_payload", None)
 if _dlg_name in _MENU_DIALOGS:
     _MENU_DIALOGS[_dlg_name]()
+elif (not (expenses_df.empty and incomes_df.empty)
+      and not st.session_state.get("_wn_checked")
+      and get_app_setting(db, "whats_new_seen", "") != APP_VERSION):
+    # First open after an update: show What's new once, and remember that this version was seen.
+    st.session_state["_wn_checked"] = True
+    try:
+        save_app_settings({"whats_new_seen": APP_VERSION}, commit_msg=f"Seen What's new V{APP_VERSION}")
+    except Exception:
+        pass
+    # This setting changes no figures; without this, the Home fragments would restart the run and close the pop-up.
+    st.session_state["_data_changed"] = False
+    open_whats_new_dialog()
 
 if expenses_df.empty and incomes_df.empty:
     st.info("Tap **☰** in the top right (or swipe left), open **Import statements**, and upload your Isracard, FIBI, or Hever statements. For any other bank or card, open **Data sources** → **Add a new data source**.")
@@ -5448,7 +5878,11 @@ def projection_inputs():
         valid = [c for c in sel_inc if c in all_inc_cats]
         inc = inc[inc["category"].astype(str).isin(valid)]
         inc_lbl = ", ".join(valid) or "None selected"
-    return {"conf": conf, "ym_list": ym_list, "ignore_trips": ignore_trips, "pure": pure, "inc": inc,
+    sig = (conf, tuple(ym_list), ignore_trips, bool(st.session_state.get("an_show_expenses", True)),
+           tuple(sel_exp) if sel_exp is not None else None, bool(st.session_state.get("an_show_income", True)),
+           tuple(sel_inc) if sel_inc is not None else None,
+           float(st.session_state.get("an_proj_opt_pess", 0)), float(st.session_state.get("an_proj_monthly_savings", 0.0)))
+    return {"sig": sig, "conf": conf, "ym_list": ym_list, "ignore_trips": ignore_trips, "pure": pure, "inc": inc,
             "exp_lbl": exp_lbl, "inc_lbl": inc_lbl,
             "op": float(st.session_state.get("an_proj_opt_pess", 0)),
             "msav": max(0.0, float(st.session_state.get("an_proj_monthly_savings", 0.0)))}
@@ -5587,6 +6021,10 @@ def _bank_at_month_end(ym):
 
 
 def _month_actuals(pi, ym):
+    return _memo("month_actuals", (pi["sig"], ym, TODAY), lambda: _month_actuals_calc(pi, ym))
+
+
+def _month_actuals_calc(pi, ym):
     """What a finished month looked like, counted the same way as the This month estimate."""
     pure, inc = pi["pure"], pi["inc"]
     e = pure[pure["ym"] == ym] if not pure.empty else pure
@@ -5616,7 +6054,9 @@ def _set_pm_month(ym):
         st.session_state["home_pm_ym"] = ym
 
 
+@_st_fragment
 def render_month_prediction():
+    _fragment_guard()
     pi = projection_inputs()
     cur_ym = TODAY.strftime("%Y-%m")
     months = [ym for ym in full_ym_list if ym < cur_ym] + [cur_ym]
@@ -5708,7 +6148,7 @@ def _render_past_month_card(pi, ym, prev_ym, next_ym):
 
 
 def _render_current_month_card(pi, prev_ym):
-    pr = predict_current_month(pi, TODAY)
+    pr = _memo("predict_month", (pi["sig"], TODAY), lambda: predict_current_month(pi, TODAY))
     mname = pd.Timestamp(f"{pr['cur_ym']}-01").strftime("%B")
     if not pr["hist"]:
         return
@@ -6449,120 +6889,129 @@ elif active_tab == "Trips":
         sel_trip_view = None
 
     if sel_trip_view:
-        trip_tx = expenses_df[expenses_df["trip_name"] == sel_trip_view].sort_values(by="date_dt").copy() if not expenses_df.empty else pd.DataFrame()
-        meta_row = trips_meta_df[trips_meta_df["name"].astype(str) == sel_trip_view]
-        trip_meta = meta_row.iloc[0].to_dict() if not meta_row.empty else {}
+        @_st_fragment
+        def _trip_detail_fragment():
+            _fragment_guard()
+            sel_trip_view = st.session_state.get("selected_trip_view")
+            if not sel_trip_view:
+                _rerun_app()
+            trip_tx = expenses_df[expenses_df["trip_name"] == sel_trip_view].sort_values(by="date_dt").copy() if not expenses_df.empty else pd.DataFrame()
+            meta_row = trips_meta_df[trips_meta_df["name"].astype(str) == sel_trip_view]
+            trip_meta = meta_row.iloc[0].to_dict() if not meta_row.empty else {}
 
-        b1, b2, b3, b4 = st.columns([1.3, 2.4, 0.7, 0.7], vertical_alignment="center")
-        with b1:
-            if st.button("← Trips", key="trip_back_btn", **FULL):
-                st.session_state["selected_trip_view"] = None
-                st.session_state["open_trip_category"] = None
-                st.rerun()
-        with b2:
-            st.markdown(f"<div style='font-size:1.0rem;font-weight:700;text-align:center;'>{esc(sel_trip_view)}</div>", unsafe_allow_html=True)
-        with b3:
-            if st.button("✏️", key="trip_edit_btn", help="Rename / edit dates", **FULL):
-                tx_dates = (trip_tx["date_dt"].min().date(), trip_tx["date_dt"].max().date()) if not trip_tx.empty else None
-                open_edit_trip_popup(sel_trip_view, trip_meta, tx_dates)
-        with b4:
-            if st.button("🗑️", key="trip_delete_req_btn", help="Delete trip", **FULL):
-                open_delete_trip_confirm_popup(sel_trip_view, len(trip_tx))
-
-        _order = [c["name"] for c in _trip_cards()]
-        if len(_order) > 1 and sel_trip_view in _order:
-            _ti = _order.index(sel_trip_view)
-            _prev_t, _next_t = _order[(_ti - 1) % len(_order)], _order[(_ti + 1) % len(_order)]
-            st.markdown('<div class="ft-marker ft-swipe-page" data-prev="trip_prev_btn" data-next="trip_next_btn"></div>',
-                        unsafe_allow_html=True)
-            tn1, tn2, tn3 = st.columns([0.55, 3, 0.55], vertical_alignment="center")
-            with tn1:
-                st.button("‹", key="trip_prev_btn", on_click=_open_trip, args=(_prev_t,), help=f"Previous: {_prev_t}", **FULL)
-            with tn2:
-                st.markdown(f'<div class="pm-nav"><span>Trip {_ti + 1} of {len(_order)} · swipe left or right</span></div>',
-                            unsafe_allow_html=True)
-            with tn3:
-                st.button("›", key="trip_next_btn", on_click=_open_trip, args=(_next_t,), help=f"Next: {_next_t}", **FULL)
-
-        if not trip_tx.empty:
-            t_sum = float(trip_tx["amount"].sum())
-            min_dt, max_dt = trip_tx["date_dt"].min(), trip_tx["date_dt"].max()
-            span_days = max(1, int((max_dt - min_dt).days) + 1) if (pd.notna(min_dt) and pd.notna(max_dt)) else 1
-            st.markdown(
-                f"""
-                <div class="fintech-hero">
-                    <div class="hero-subtitle">{esc(sel_trip_view)} • {fmt_short_date(trip_tx['date'].min())} → {fmt_short_date(trip_tx['date'].max())}</div>
-                    <div class="hero-balance"><span>₪{t_sum:,.0f}</span><span class="hero-badge">{len(trip_tx)} tx</span></div>
-                    <div class="hero-kpi-strip">
-                        <div class="hero-kpi-item"><div class="hero-kpi-label">Days</div><div class="hero-kpi-val">{span_days}</div></div>
-                        <div class="hero-kpi-item"><div class="hero-kpi-label">Daily Avg</div><div class="hero-kpi-val">₪{t_sum / span_days:,.0f}</div></div>
-                        <div class="hero-kpi-item"><div class="hero-kpi-label">Categories</div><div class="hero-kpi-val">{trip_tx['category'].nunique()}</div></div>
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            if trip_meta.get("notes"):
-                st.caption(f"{trip_meta['notes']}")
-
-            st.markdown("##### Daily Expenditure")
-            daily_spend = trip_tx.groupby("date")["amount"].sum().reset_index().rename(columns={"amount": "Spent"})
-            if span_days <= 45:
-                full_days = pd.DataFrame({"date": [d.strftime("%Y-%m-%d") for d in pd.date_range(min_dt, max_dt, freq="D")]})
-                daily_df = pd.merge(full_days, daily_spend, on="date", how="left").fillna(0.0)
-            else:
-                daily_df = daily_spend.sort_values(by="date").reset_index(drop=True)
-            daily_df["label"] = daily_df["date"].apply(fmt_short_date)
-            fig_daily = go.Figure(go.Bar(
-                x=daily_df["label"], y=daily_df["Spent"], marker_color="#ef4444", marker_cornerradius=5,
-                text=[fmt_compact(v) if v > 0 else "" for v in daily_df["Spent"]], textposition="outside", textfont=dict(size=9),
-                hovertemplate="<b>%{x}</b><br>Spent: ₪%{y:,.0f}<extra></extra>",
-            ))
-            _x_axis_categories(fig_daily, daily_df["label"], n_for_angle=len(daily_df) + 1 if len(daily_df) > 6 else 0)
-            fig_daily.update_yaxes(range=[0, max(float(daily_df["Spent"].max()), 100.0) * 1.25])
-            render_mobile_chart(fig_daily, height=235, key="trip_daily")
-
-            st.markdown("##### Spending by Category")
-            st.caption("Tap a category to expand, then tap any transaction to jump to it in Activity.")
-            t_cat_df = (
-                trip_tx.groupby("category").agg(Total=("amount", "sum"), Count=("id", "count"))
-                .reset_index().sort_values(by="Total", ascending=False)
-            )
-            t_cat_df["Pct"] = t_cat_df["Total"] / max(t_sum, 1.0) * 100.0
-            fig_t = go.Figure(data=[go.Pie(
-                labels=t_cat_df["category"], values=t_cat_df["Total"], hole=0.68,
-                marker=dict(colors=[get_cat_icon_color(c)[1] for c in t_cat_df["category"]], line=dict(color=THEME["bg_card"], width=2)),
-                textinfo="none", hovertemplate="<b>%{label}</b><br>₪%{value:,.0f} (%{percent})<extra></extra>",
-            )])
-            fig_t.update_layout(annotations=[dict(
-                text=f"<b>{fmt_compact(t_sum)}</b><br><span style='font-size:11px;color:{THEME['text_sub']}'>Trip Spend</span>",
-                x=0.5, y=0.5, font_size=16, showarrow=False,
-            )])
-            render_mobile_chart(fig_t, height=205, key="trip_donut")
-
-            for idx_tc, crow in t_cat_df.iterrows():
-                cat_name = str(crow["category"])
-                icon, color_hex = get_cat_icon_color(cat_name)
-                is_open = st.session_state.get("open_trip_category") == cat_name
-                if st.button(f"{'▾' if is_open else '▸'} {cat_name} ({int(crow['Count'])})  —  ₪{crow['Total']:,.0f} ({crow['Pct']:.1f}%)",
-                             key=f"trip_cat_btn_{idx_tc}", **FULL):
-                    st.session_state["open_trip_category"] = None if is_open else cat_name
+            b1, b2, b3, b4 = st.columns([1.3, 2.4, 0.7, 0.7], vertical_alignment="center")
+            with b1:
+                if st.button("← Trips", key="trip_back_btn", **FULL):
+                    st.session_state["selected_trip_view"] = None
+                    st.session_state["open_trip_category"] = None
                     st.rerun()
-                st.markdown(
-                    f'<div class="cat-bar-bg" style="margin-top:-6px;margin-bottom:{"6px" if is_open else "8px"};">'
-                    f'<div style="width:{min(100.0, crow["Pct"]):.1f}%;height:100%;background:{color_hex};border-radius:999px;"></div></div>',
-                    unsafe_allow_html=True,
-                )
-                if is_open:
-                    for _, txr in trip_tx[trip_tx["category"] == cat_name].sort_values(by=["amount", "date_dt"], ascending=[False, False]).iterrows():
-                        tx_prefix = "Savings" if int(txr.get("is_savings", 0) or 0) == 1 else "Expense"
-                        tx_key = f"{tx_prefix}_{int(txr['id'])}"
-                        if st.button(f"↳ {txr['description']} • {fmt_short_date(txr['date'])}  —  ₪{txr['amount']:,.2f}", key=f"trip_jump_{tx_key}", **FULL):
-                            _jump_to_activity_tx(tx_key, ym=str(txr.get("ym", "")), pm=str(txr.get("payment_method", "")))
+            with b2:
+                st.markdown(f"<div style='font-size:1.0rem;font-weight:700;text-align:center;'>{esc(sel_trip_view)}</div>", unsafe_allow_html=True)
+            with b3:
+                if st.button("✏️", key="trip_edit_btn", help="Rename / edit dates", **FULL):
+                    tx_dates = (trip_tx["date_dt"].min().date(), trip_tx["date_dt"].max().date()) if not trip_tx.empty else None
+                    open_edit_trip_popup(sel_trip_view, trip_meta, tx_dates)
+            with b4:
+                if st.button("🗑️", key="trip_delete_req_btn", help="Delete trip", **FULL):
+                    open_delete_trip_confirm_popup(sel_trip_view, len(trip_tx))
+
+            with st.container():
+                if len(_trip_cards()) > 1:
+                    st.markdown('<div class="ft-marker ft-swipe-zone" data-prev="trip_prev_btn" data-next="trip_next_btn"></div>',
+                                unsafe_allow_html=True)
+                _order = [c["name"] for c in _trip_cards()]
+                if len(_order) > 1 and sel_trip_view in _order:
+                    _ti = _order.index(sel_trip_view)
+                    _prev_t, _next_t = _order[(_ti - 1) % len(_order)], _order[(_ti + 1) % len(_order)]
+                    tn1, tn2, tn3 = st.columns([0.55, 3, 0.55], vertical_alignment="center")
+                    with tn1:
+                        st.button("‹", key="trip_prev_btn", on_click=_open_trip, args=(_prev_t,), help=f"Previous: {_prev_t}", **FULL)
+                    with tn2:
+                        st.markdown(f'<div class="pm-nav"><span>Trip {_ti + 1} of {len(_order)} · swipe left or right</span></div>',
+                                    unsafe_allow_html=True)
+                    with tn3:
+                        st.button("›", key="trip_next_btn", on_click=_open_trip, args=(_next_t,), help=f"Next: {_next_t}", **FULL)
+
+                if not trip_tx.empty:
+                    t_sum = float(trip_tx["amount"].sum())
+                    min_dt, max_dt = trip_tx["date_dt"].min(), trip_tx["date_dt"].max()
+                    span_days = max(1, int((max_dt - min_dt).days) + 1) if (pd.notna(min_dt) and pd.notna(max_dt)) else 1
+                    st.markdown(
+                        f"""
+                        <div class="fintech-hero">
+                            <div class="hero-subtitle">{esc(sel_trip_view)} • {fmt_short_date(trip_tx['date'].min())} → {fmt_short_date(trip_tx['date'].max())}</div>
+                            <div class="hero-balance"><span>₪{t_sum:,.0f}</span><span class="hero-badge">{len(trip_tx)} tx</span></div>
+                            <div class="hero-kpi-strip">
+                                <div class="hero-kpi-item"><div class="hero-kpi-label">Days</div><div class="hero-kpi-val">{span_days}</div></div>
+                                <div class="hero-kpi-item"><div class="hero-kpi-label">Daily Avg</div><div class="hero-kpi-val">₪{t_sum / span_days:,.0f}</div></div>
+                                <div class="hero-kpi-item"><div class="hero-kpi-label">Categories</div><div class="hero-kpi-val">{trip_tx['category'].nunique()}</div></div>
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    if trip_meta.get("notes"):
+                        st.caption(f"{trip_meta['notes']}")
+
+                    st.markdown("##### Daily Expenditure")
+                    daily_spend = trip_tx.groupby("date")["amount"].sum().reset_index().rename(columns={"amount": "Spent"})
+                    if span_days <= 45:
+                        full_days = pd.DataFrame({"date": [d.strftime("%Y-%m-%d") for d in pd.date_range(min_dt, max_dt, freq="D")]})
+                        daily_df = pd.merge(full_days, daily_spend, on="date", how="left").fillna(0.0)
+                    else:
+                        daily_df = daily_spend.sort_values(by="date").reset_index(drop=True)
+                    daily_df["label"] = daily_df["date"].apply(fmt_short_date)
+                    fig_daily = go.Figure(go.Bar(
+                        x=daily_df["label"], y=daily_df["Spent"], marker_color="#ef4444", marker_cornerradius=5,
+                        text=[fmt_compact(v) if v > 0 else "" for v in daily_df["Spent"]], textposition="outside", textfont=dict(size=9),
+                        hovertemplate="<b>%{x}</b><br>Spent: ₪%{y:,.0f}<extra></extra>",
+                    ))
+                    _x_axis_categories(fig_daily, daily_df["label"], n_for_angle=len(daily_df) + 1 if len(daily_df) > 6 else 0)
+                    fig_daily.update_yaxes(range=[0, max(float(daily_df["Spent"].max()), 100.0) * 1.25])
+                    render_mobile_chart(fig_daily, height=235, key="trip_daily")
+
+                    st.markdown("##### Spending by Category")
+                    st.caption("Tap a category to expand, then tap any transaction to jump to it in Activity.")
+                    t_cat_df = (
+                        trip_tx.groupby("category").agg(Total=("amount", "sum"), Count=("id", "count"))
+                        .reset_index().sort_values(by="Total", ascending=False)
+                    )
+                    t_cat_df["Pct"] = t_cat_df["Total"] / max(t_sum, 1.0) * 100.0
+                    fig_t = go.Figure(data=[go.Pie(
+                        labels=t_cat_df["category"], values=t_cat_df["Total"], hole=0.68,
+                        marker=dict(colors=[get_cat_icon_color(c)[1] for c in t_cat_df["category"]], line=dict(color=THEME["bg_card"], width=2)),
+                        textinfo="none", hovertemplate="<b>%{label}</b><br>₪%{value:,.0f} (%{percent})<extra></extra>",
+                    )])
+                    fig_t.update_layout(annotations=[dict(
+                        text=f"<b>{fmt_compact(t_sum)}</b><br><span style='font-size:11px;color:{THEME['text_sub']}'>Trip Spend</span>",
+                        x=0.5, y=0.5, font_size=16, showarrow=False,
+                    )])
+                    render_mobile_chart(fig_t, height=205, key="trip_donut")
+
+                    for idx_tc, crow in t_cat_df.iterrows():
+                        cat_name = str(crow["category"])
+                        icon, color_hex = get_cat_icon_color(cat_name)
+                        is_open = st.session_state.get("open_trip_category") == cat_name
+                        if st.button(f"{'▾' if is_open else '▸'} {cat_name} ({int(crow['Count'])})  —  ₪{crow['Total']:,.0f} ({crow['Pct']:.1f}%)",
+                                     key=f"trip_cat_btn_{idx_tc}", **FULL):
+                            st.session_state["open_trip_category"] = None if is_open else cat_name
                             st.rerun()
-                    st.markdown("<div style='margin-bottom:6px;'></div>", unsafe_allow_html=True)
-        else:
-            st.info(f"No transactions assigned to **{sel_trip_view}** yet. Select transactions in **Activity** and assign them to this trip.")
+                        st.markdown(
+                            f'<div class="cat-bar-bg" style="margin-top:-6px;margin-bottom:{"6px" if is_open else "8px"};">'
+                            f'<div style="width:{min(100.0, crow["Pct"]):.1f}%;height:100%;background:{color_hex};border-radius:999px;"></div></div>',
+                            unsafe_allow_html=True,
+                        )
+                        if is_open:
+                            for _, txr in trip_tx[trip_tx["category"] == cat_name].sort_values(by=["amount", "date_dt"], ascending=[False, False]).iterrows():
+                                tx_prefix = "Savings" if int(txr.get("is_savings", 0) or 0) == 1 else "Expense"
+                                tx_key = f"{tx_prefix}_{int(txr['id'])}"
+                                if st.button(f"↳ {txr['description']} • {fmt_short_date(txr['date'])}  —  ₪{txr['amount']:,.2f}", key=f"trip_jump_{tx_key}", **FULL):
+                                    _jump_to_activity_tx(tx_key, ym=str(txr.get("ym", "")), pm=str(txr.get("payment_method", "")))
+                                    st.rerun()
+                            st.markdown("<div style='margin-bottom:6px;'></div>", unsafe_allow_html=True)
+                else:
+                    st.info(f"No transactions assigned to **{sel_trip_view}** yet. Select transactions in **Activity** and assign them to this trip.")
+        _trip_detail_fragment()
 
     else:
         st.markdown("##### Trips & Travel")
@@ -6925,222 +7374,228 @@ elif active_tab == "Analytics":
 
 # ----------------- GOALS -----------------
 elif active_tab == "Goals":
-    with st.container():
-        marker("title-row")
-        st.markdown("##### Financial Goals")
-        if st.button("i", key="goals_info_btn", help="How to read a goal card"):
-            open_goal_info_popup()
-    gb1, gb2 = st.columns(2)
-    with gb1:
-        if st.button("Add Goal", key="goals_open_add_btn", type="primary", **FULL):
-            open_add_goal_popup()
-    with gb2:
-        pred_btn = st.button("Prediction settings", key="goals_pred_settings_btn", **FULL)
-    if abs(card_pending["total"]) >= 1:
-        st.caption(f"Free cash now: **{fmt_ils(current_liquid_cash)}** = bank {fmt_ils(bank_cash_now)} minus card bills not paid yet "
-                   f"{fmt_ils(card_pending['total'])} (set the bank balance in ☰ → Bank balance)")
-    else:
-        st.caption(f"Free cash now: **{fmt_ils(current_liquid_cash)}** (set the bank balance in ☰ → Bank balance)")
+    @_st_fragment
+    def _goals_tab_fragment():
+        _fragment_guard()
+        with st.container():
+            marker("title-row")
+            st.markdown("##### Financial Goals")
+            if st.button("i", key="goals_info_btn", help="How to read a goal card"):
+                open_goal_info_popup()
+        gb1, gb2 = st.columns(2)
+        with gb1:
+            if st.button("Add Goal", key="goals_open_add_btn", type="primary", **FULL):
+                open_add_goal_popup()
+        with gb2:
+            pred_btn = st.button("Prediction settings", key="goals_pred_settings_btn", **FULL)
+        if abs(card_pending["total"]) >= 1:
+            st.caption(f"Free cash now: **{fmt_ils(current_liquid_cash)}** = bank {fmt_ils(bank_cash_now)} minus card bills not paid yet "
+                       f"{fmt_ils(card_pending['total'])} (set the bank balance in ☰ → Bank balance)")
+        else:
+            st.caption(f"Free cash now: **{fmt_ils(current_liquid_cash)}** (set the bank balance in ☰ → Bank balance)")
 
-    # Forecast inputs follow the Analytics settings, across all accounts
-    _pi = projection_inputs()
-    g_conf, g_op, g_msav, g_ym_list = _pi["conf"], _pi["op"], _pi["msav"], _pi["ym_list"]
-    g_ignore_trips, pure_exp_g, inc_g = _pi["ignore_trips"], _pi["pure"], _pi["inc"]
-    g_exp_lbl, g_inc_lbl = _pi["exp_lbl"], _pi["inc_lbl"]
+        # Forecast inputs follow the Analytics settings, across all accounts
+        _pi = projection_inputs()
+        g_conf, g_op, g_msav, g_ym_list = _pi["conf"], _pi["op"], _pi["msav"], _pi["ym_list"]
+        g_ignore_trips, pure_exp_g, inc_g = _pi["ignore_trips"], _pi["pure"], _pi["inc"]
+        g_exp_lbl, g_inc_lbl = _pi["exp_lbl"], _pi["inc_lbl"]
 
-    g_hist = pd.DataFrame({"ym": g_ym_list})
-    for df_part, name in ((pure_exp_g, "Expenses"), (inc_g, "Income")):
-        m = df_part.groupby("ym")["amount"].sum().reset_index().rename(columns={"amount": name}) if not df_part.empty else pd.DataFrame(columns=["ym", name])
-        g_hist = pd.merge(g_hist, m, on="ym", how="left")
-    g_hist = g_hist.fillna(0.0)
-    g_exp_hist, g_inc_hist = g_hist["Expenses"].tolist(), g_hist["Income"].tolist()
-    g_last_ym = g_hist["ym"].iloc[-1] if not g_hist.empty else datetime.date.today().strftime("%Y-%m")
+        g_hist = pd.DataFrame({"ym": g_ym_list})
+        for df_part, name in ((pure_exp_g, "Expenses"), (inc_g, "Income")):
+            m = df_part.groupby("ym")["amount"].sum().reset_index().rename(columns={"amount": name}) if not df_part.empty else pd.DataFrame(columns=["ym", name])
+            g_hist = pd.merge(g_hist, m, on="ym", how="left")
+        g_hist = g_hist.fillna(0.0)
+        g_exp_hist, g_inc_hist = g_hist["Expenses"].tolist(), g_hist["Income"].tolist()
+        g_last_ym = g_hist["ym"].iloc[-1] if not g_hist.empty else datetime.date.today().strftime("%Y-%m")
 
-    preview = compute_cashflow_projection(g_exp_hist, g_inc_hist, g_last_ym, n_months=12, conf_z=g_conf, opt_pess=g_op, monthly_savings=g_msav)
-    n1 = preview["net_proj"][0] if preview["net_proj"] else 0.0
-    n12 = preview["net_proj"][-1] if preview["net_proj"] else 0.0
-    net_lbl = (
-        f"Mo 1: <b>{fmt_ils(n1, True)}</b> → Mo 12: <b>{fmt_ils(n12, True)}</b>" if abs(n12 - n1) >= 1
-        else f"<b>{fmt_ils(n1, True)} / mo</b> (steady)"
-    )
-    if pred_btn:
-        open_prediction_settings_popup({
-            "date_range": f"{fmt_short_ym(g_ym_list[0])} → {fmt_short_ym(g_ym_list[-1])} ({len(g_ym_list)}m)" if g_ym_list else "All Time",
-            "exp_cats_lbl": g_exp_lbl,
-            "exp_avg_lbl": f"₪{preview['exp_avg']:,.0f}/mo avg",
-            "inc_cats_lbl": g_inc_lbl,
-            "inc_avg_lbl": f"₪{preview['inc_avg']:,.0f}/mo avg",
-            "sav_monthly_lbl": f"₪{g_msav:,.0f}/mo deducted from cash",
-            "trips_status_lbl": "Ignored (excluded from expenses)" if g_ignore_trips else "Included in expenses",
-            "err_lbl": f"{CONF_OPTIONS[g_conf]}: Exp ± ₪{preview['exp_err_m']:,.0f}, Inc ± ₪{preview['inc_err_m']:,.0f} per month",
-            "opt_pess": g_op,
-            "net_lbl": net_lbl,
-        })
-
-    goals_df = db.get("Goals", pd.DataFrame(columns=UPDATES_SCHEMA["Goals"]))
-    if goals_df.empty:
-        st.info("No goals yet. Tap **Add Goal** to set a target amount, due date and priority.")
-    else:
-        today = datetime.date.today()
-        goals = []
-        for _, grow in goals_df.iterrows():
-            due_dt = pd.to_datetime(grow["due_date"], errors="coerce")
-            due_d = due_dt.date() if pd.notna(due_dt) else today
-            days_left, due_m = months_until(due_d, today)
-            prio = str(grow.get("priority", "") or "Medium")
-            goals.append({
-                "id": int(grow["id"]), "name": str(grow["name"]),
-                "target": max(1.0, float(pd.to_numeric(grow["target_amount"], errors="coerce") or 1.0)),
-                "due_date": due_d, "due_str": due_d.strftime("%Y-%m-%d"), "days_left": days_left, "due_m": due_m,
-                "priority": prio if prio in GOAL_PRIORITIES else "Medium",
+        preview = compute_cashflow_projection(g_exp_hist, g_inc_hist, g_last_ym, n_months=12, conf_z=g_conf, opt_pess=g_op, monthly_savings=g_msav)
+        n1 = preview["net_proj"][0] if preview["net_proj"] else 0.0
+        n12 = preview["net_proj"][-1] if preview["net_proj"] else 0.0
+        net_lbl = (
+            f"Mo 1: <b>{fmt_ils(n1, True)}</b> → Mo 12: <b>{fmt_ils(n12, True)}</b>" if abs(n12 - n1) >= 1
+            else f"<b>{fmt_ils(n1, True)} / mo</b> (steady)"
+        )
+        if pred_btn:
+            open_prediction_settings_popup({
+                "date_range": f"{fmt_short_ym(g_ym_list[0])} → {fmt_short_ym(g_ym_list[-1])} ({len(g_ym_list)}m)" if g_ym_list else "All Time",
+                "exp_cats_lbl": g_exp_lbl,
+                "exp_avg_lbl": f"₪{preview['exp_avg']:,.0f}/mo avg",
+                "inc_cats_lbl": g_inc_lbl,
+                "inc_avg_lbl": f"₪{preview['inc_avg']:,.0f}/mo avg",
+                "sav_monthly_lbl": f"₪{g_msav:,.0f}/mo deducted from cash",
+                "trips_status_lbl": "Ignored (excluded from expenses)" if g_ignore_trips else "Included in expenses",
+                "err_lbl": f"{CONF_OPTIONS[g_conf]}: Exp ± ₪{preview['exp_err_m']:,.0f}, Inc ± ₪{preview['inc_err_m']:,.0f} per month",
+                "opt_pess": g_op,
+                "net_lbl": net_lbl,
             })
 
-        horizon = min(480, max(g["due_m"] for g in goals) + 240)
-        g_proj = compute_cashflow_projection(g_exp_hist, g_inc_hist, g_last_ym, n_months=horizon, conf_z=g_conf, opt_pess=g_op, monthly_savings=g_msav)
-        res_base, _ = simulate_goal_allocation(goals, current_liquid_cash, g_proj["net_proj"])
-        res_pess, _ = simulate_goal_allocation(goals, current_liquid_cash, g_proj["net_low"])
-        res_opt, _ = simulate_goal_allocation(goals, current_liquid_cash, g_proj["net_high"])
-        alloc_now = allocate_current_cash(goals, current_liquid_cash)
+        goals_df = db.get("Goals", pd.DataFrame(columns=UPDATES_SCHEMA["Goals"]))
+        if goals_df.empty:
+            st.info("No goals yet. Tap **Add Goal** to set a target amount, due date and priority.")
+        else:
+            today = datetime.date.today()
+            goals = []
+            for _, grow in goals_df.iterrows():
+                due_dt = pd.to_datetime(grow["due_date"], errors="coerce")
+                due_d = due_dt.date() if pd.notna(due_dt) else today
+                days_left, due_m = months_until(due_d, today)
+                prio = str(grow.get("priority", "") or "Medium")
+                goals.append({
+                    "id": int(grow["id"]), "name": str(grow["name"]),
+                    "target": max(1.0, float(pd.to_numeric(grow["target_amount"], errors="coerce") or 1.0)),
+                    "due_date": due_d, "due_str": due_d.strftime("%Y-%m-%d"), "days_left": days_left, "due_m": due_m,
+                    "priority": prio if prio in GOAL_PRIORITIES else "Medium",
+                })
 
-        rec_df = detect_recurring_charges(expenses_df)
-        rec_disc = rec_df[rec_df["active"] & ~rec_df["category"].isin(ESSENTIAL_CATEGORIES)] if not rec_df.empty else rec_df
-        rec_monthly = float(rec_disc["monthly_equiv"].sum()) if not rec_disc.empty else 0.0
-        rec_examples = ", ".join(rec_disc["name"].head(2).map(lambda s: re.sub(r"\s*\(#.*?#\)", "", str(s))[:18]).tolist()) if not rec_disc.empty else ""
-        n_months_hist = max(1, len(g_ym_list))
-        cat_avgs = (pure_exp_g.groupby("category")["amount"].sum() / n_months_hist).to_dict() if not pure_exp_g.empty else {}
+            horizon = min(480, max(g["due_m"] for g in goals) + 240)
+            g_proj = compute_cashflow_projection(g_exp_hist, g_inc_hist, g_last_ym, n_months=horizon, conf_z=g_conf, opt_pess=g_op, monthly_savings=g_msav)
+            res_base, _ = simulate_goal_allocation(goals, current_liquid_cash, g_proj["net_proj"])
+            res_pess, _ = simulate_goal_allocation(goals, current_liquid_cash, g_proj["net_low"])
+            res_opt, _ = simulate_goal_allocation(goals, current_liquid_cash, g_proj["net_high"])
+            alloc_now = allocate_current_cash(goals, current_liquid_cash)
 
-        def month_to_date(m_idx):
-            return today + datetime.timedelta(days=int(round(m_idx * 30.4375)))
+            rec_df = _memo("recurring", TODAY, lambda: detect_recurring_charges(expenses_df))
+            rec_disc = rec_df[rec_df["active"] & ~rec_df["category"].isin(ESSENTIAL_CATEGORIES)] if not rec_df.empty else rec_df
+            rec_monthly = float(rec_disc["monthly_equiv"].sum()) if not rec_disc.empty else 0.0
+            rec_examples = ", ".join(rec_disc["name"].head(2).map(lambda s: re.sub(r"\s*\(#.*?#\)", "", str(s))[:18]).tolist()) if not rec_disc.empty else ""
+            n_months_hist = max(1, len(g_ym_list))
+            cat_avgs = (pure_exp_g.groupby("category")["amount"].sum() / n_months_hist).to_dict() if not pure_exp_g.empty else {}
 
-        def goal_suggestions(g, r):
-            tips = []
-            gap = r["shortfall"]
-            months = r["due_m"]
-            need_pm = gap / max(1, months)
-            if months >= 1:
-                disc = sorted(((c, v) for c, v in cat_avgs.items() if c not in ESSENTIAL_CATEGORIES and v > 0), key=lambda x: -x[1])
-                singles = [(c, v, need_pm / v) for c, v in disc if need_pm / v <= 0.6]
-                if singles:
-                    c, v, frac = min(singles, key=lambda x: x[2])
-                    tips.append(f"Cut <b>{esc(short_cat(c))}</b> by <b>{frac * 100:.0f}%</b> (≈₪{need_pm:,.0f}/mo of your ₪{v:,.0f}/mo average)")
-                elif len(disc) >= 2:
-                    top = disc[:3]
-                    frac = need_pm / sum(v for _, v in top)
-                    if frac <= 0.6:
-                        names = ", ".join(esc(short_cat(c)) for c, _ in top)
-                        tips.append(f"Trim {names} by <b>{frac * 100:.0f}%</b> each (≈₪{need_pm:,.0f}/mo together)")
-            if r["eta_m"] is not None:
-                late = r["eta_m"] - r["due_m"]
-                tips.append(f"Move the due date to <b>{month_to_date(r['eta_m']):%m/%y}</b> (+{late} month{'s' if late != 1 else ''})")
-            if g["priority"] != "High":
-                alt_goals = [dict(x, priority=("High" if x["name"] == g["name"] else x["priority"])) for x in goals]
-                r_alt, _ = simulate_goal_allocation(alt_goals, current_liquid_cash, g_proj["net_proj"])
-                if r_alt[g["name"]]["met"]:
-                    delayed = [x["name"] for x in goals if x["name"] != g["name"] and res_base[x["name"]]["met"] and not r_alt[x["name"]]["met"]]
-                    tips.append("Raise its priority to <b>High</b>" + (f" (this would delay: {esc(', '.join(delayed))})" if delayed else " (no other goal gets delayed)"))
-            if g_msav > 0 and months >= 1 and g_msav * months >= 0.3 * gap:
-                use = min(g_msav, need_pm)
-                tips.append(f"Redirect ₪{use:,.0f}/mo of your planned savings deposits (covers {min(100.0, use * months / gap * 100):.0f}% of the gap)")
-            if rec_monthly > 0 and months >= 1 and rec_monthly * months >= 0.25 * gap:
-                tips.append(f"Review recurring charges (₪{rec_monthly:,.0f}/mo{', e.g. ' + esc(rec_examples) if rec_examples else ''}): cancelling covers {min(100.0, rec_monthly * months / gap * 100):.0f}% of the gap")
-            if r["available"] >= 1:
-                tips.append(f"Lower the target to <b>₪{r['available']:,.0f}</b>, the cash projected to be free by the due date")
-            if months >= 1:
-                tips.append(f"Add ₪{need_pm:,.0f}/mo of extra income until {g['due_date']:%m/%y}")
-            return tips[:4]
+            def month_to_date(m_idx):
+                return today + datetime.timedelta(days=int(round(m_idx * 30.4375)))
 
-        n_met = sum(1 for g in goals if res_base[g["name"]]["met"])
-        st.markdown(
-            f'<div class="ft-banner {"green" if n_met == len(goals) else "amber"}">'
-            f'<b>{n_met} of {len(goals)}</b> goals funded on time. Cash goes to High, then Medium, then Low priority goals, '
-            f'using your projected net cash of {fmt_ils(preview["net_proj"][0] if preview["net_proj"] else 0, True)}/mo.</div>',
-            unsafe_allow_html=True,
-        )
+            def goal_suggestions(g, r):
+                tips = []
+                gap = r["shortfall"]
+                months = r["due_m"]
+                need_pm = gap / max(1, months)
+                if months >= 1:
+                    disc = sorted(((c, v) for c, v in cat_avgs.items() if c not in ESSENTIAL_CATEGORIES and v > 0), key=lambda x: -x[1])
+                    singles = [(c, v, need_pm / v) for c, v in disc if need_pm / v <= 0.6]
+                    if singles:
+                        c, v, frac = min(singles, key=lambda x: x[2])
+                        tips.append(f"Cut <b>{esc(short_cat(c))}</b> by <b>{frac * 100:.0f}%</b> (≈₪{need_pm:,.0f}/mo of your ₪{v:,.0f}/mo average)")
+                    elif len(disc) >= 2:
+                        top = disc[:3]
+                        frac = need_pm / sum(v for _, v in top)
+                        if frac <= 0.6:
+                            names = ", ".join(esc(short_cat(c)) for c, _ in top)
+                            tips.append(f"Trim {names} by <b>{frac * 100:.0f}%</b> each (≈₪{need_pm:,.0f}/mo together)")
+                if r["eta_m"] is not None:
+                    late = r["eta_m"] - r["due_m"]
+                    tips.append(f"Move the due date to <b>{month_to_date(r['eta_m']):%m/%y}</b> (+{late} month{'s' if late != 1 else ''})")
+                if g["priority"] != "High":
+                    alt_goals = [dict(x, priority=("High" if x["name"] == g["name"] else x["priority"])) for x in goals]
+                    r_alt, _ = simulate_goal_allocation(alt_goals, current_liquid_cash, g_proj["net_proj"])
+                    if r_alt[g["name"]]["met"]:
+                        delayed = [x["name"] for x in goals if x["name"] != g["name"] and res_base[x["name"]]["met"] and not r_alt[x["name"]]["met"]]
+                        tips.append("Raise its priority to <b>High</b>" + (f" (this would delay: {esc(', '.join(delayed))})" if delayed else " (no other goal gets delayed)"))
+                if g_msav > 0 and months >= 1 and g_msav * months >= 0.3 * gap:
+                    use = min(g_msav, need_pm)
+                    tips.append(f"Redirect ₪{use:,.0f}/mo of your planned savings deposits (covers {min(100.0, use * months / gap * 100):.0f}% of the gap)")
+                if rec_monthly > 0 and months >= 1 and rec_monthly * months >= 0.25 * gap:
+                    tips.append(f"Review recurring charges (₪{rec_monthly:,.0f}/mo{', e.g. ' + esc(rec_examples) if rec_examples else ''}): cancelling covers {min(100.0, rec_monthly * months / gap * 100):.0f}% of the gap")
+                if r["available"] >= 1:
+                    tips.append(f"Lower the target to <b>₪{r['available']:,.0f}</b>, the cash projected to be free by the due date")
+                if months >= 1:
+                    tips.append(f"Add ₪{need_pm:,.0f}/mo of extra income until {g['due_date']:%m/%y}")
+                return tips[:4]
 
-        def _toggle_goal_open(name):
-            opened = set(st.session_state.get("goal_open", set()))
-            opened.symmetric_difference_update({name})
-            st.session_state["goal_open"] = opened
-
-        open_goals = st.session_state.get("goal_open", set())
-        used_colors = set()
-        # Cards are listed by due date; cash is still allocated by priority (see simulate_goal_allocation)
-        for g in sorted(goals, key=lambda x: (x["due_date"], x["name"])):
-            r = res_base[g["name"]]
-            met_p, met_o = res_pess[g["name"]]["met"], res_opt[g["name"]]["met"]
-            col = get_unique_goal_color(g["name"], used_colors)
-            p_col = PRIORITY_STYLE[g["priority"]][1]
-            if g["days_left"] < 0:
-                time_lbl = f"past due ({fmt_months_days(abs(g['days_left']))})"
-            elif g["days_left"] == 0:
-                time_lbl = "due today"
-            else:
-                time_lbl = f"{fmt_months_days(g['days_left'])} left"
-
-            if r["met"] and met_p:
-                status, s_bg, s_fg, conf = "On track", "rgba(16,185,129,0.18)", "#10b981", "even at the low end of the error bars"
-            elif r["met"]:
-                status, s_bg, s_fg, conf = "On track", "rgba(16,185,129,0.18)", "#10b981", "at risk if cash flow lands low"
-            elif met_o:
-                status, s_bg, s_fg, conf = "At risk", "rgba(245,158,11,0.20)", "#d97706", "met only if cash flow lands high"
-            else:
-                status, s_bg, s_fg, conf = "Not met by due date", "rgba(239,68,68,0.16)", "#ef4444", f"short ₪{r['shortfall']:,.0f}"
-
-            if r["met"]:
-                eta_lbl = f"Cash requirement met by {g['due_date']:%d/%m/%y}"
-            elif r["eta_m"] is not None:
-                eta_lbl = f"Reachable around {month_to_date(r['eta_m']):%m/%y} (+{r['eta_m'] - r['due_m']} mo)"
-            else:
-                eta_lbl = f"Not reachable within {horizon // 12} years at the current rate"
-
-            fill_pct = 100.0 if r["met"] else min(100.0, r["available"] / g["target"] * 100.0)
-            gap_val = r["available"] - g["target"]
-            gap_lbl = ("Buffer", fmt_ils(gap_val)) if gap_val >= 0 else ("Gap", fmt_ils(-gap_val))
-            is_open = g["name"] in open_goals
-            tips_html = ""
-            if is_open:
-                tips = goal_suggestions(g, r) if not r["met"] else []
-                if tips:
-                    tips_html = '<div class="goal-tips"><b>Ways to reach it</b><ol>' + "".join(f"<li>{t}</li>" for t in tips) + "</ol></div>"
-                elif r["met"]:
-                    tips_html = '<div class="goal-tips" style="background:rgba(16,185,129,0.10);border-color:rgba(16,185,129,0.4);">This goal is funded on time. No changes needed.</div>'
-            # Every card opens on tap; the open card shows its tips and, at its bottom, priority / edit / delete
-            tap_hint = "" if is_open else '<div class="goal-meta goal-hint">Tap for details ▾</div>'
-
-            goal_box = st.container()
-            goal_box.markdown(
-                '<div class="ft-marker tap-card' + (' goal-open-wrap' if is_open else '') + '"></div>'
-                + (f'<style>.st-key-goal_ctrl_{g["id"]} {{ border-left-color: {col} !important; }}</style>' if is_open else ''),
+            n_met = sum(1 for g in goals if res_base[g["name"]]["met"])
+            st.markdown(
+                f'<div class="ft-banner {"green" if n_met == len(goals) else "amber"}">'
+                f'<b>{n_met} of {len(goals)}</b> goals funded on time. Cash goes to High, then Medium, then Low priority goals, '
+                f'using your projected net cash of {fmt_ils(preview["net_proj"][0] if preview["net_proj"] else 0, True)}/mo.</div>',
                 unsafe_allow_html=True,
             )
-            goal_box.markdown(goal_card_html({
-                "col": col, "p_col": p_col, "priority": g["priority"], "due_lbl": f"{g['due_date']:%d/%m/%y}",
-                "time_lbl": time_lbl, "name": g["name"], "target": g["target"], "s_bg": s_bg, "s_fg": s_fg,
-                "status": status, "conf": conf, "eta_lbl": eta_lbl, "fill_pct": fill_pct,
-                "filled_now": alloc_now.get(g["name"], 0), "free_at_due": r["available"], "gap": gap_lbl,
-                "tap_hint": tap_hint, "tips_html": tips_html, "open": is_open,
-            }), unsafe_allow_html=True)
-            goal_box.button(" ", key=f"goal_tap_{g['id']}", on_click=_toggle_goal_open, args=(g["name"],), **FULL)
-            if is_open:
-                with st.container(key=f"goal_ctrl_{g['id']}"):
-                    c1, c2, c3 = st.columns([1.7, 1, 1], vertical_alignment="center")
-                    with c1:
-                        marker("goal-ctrl-marker")
-                        wkey = f"goal_prio_{g['id']}_{hashlib.md5(g['name'].encode('utf-8')).hexdigest()[:8]}_{g['priority']}"
-                        mobile_selectbox(
-                            "Priority", options=GOAL_PRIORITIES, index=GOAL_PRIORITIES.index(g["priority"]),
-                            format_func=lambda p: f"{p} priority", label_visibility="collapsed",
-                            key=wkey, on_change=_set_goal_priority, args=(g["name"], wkey, g["target"], g["due_str"]),
-                        )
-                    with c2:
-                        if st.button("✏️ Edit", key=f"edit_goal_btn_{g['id']}", help=f"Edit {g['name']}", **FULL):
-                            open_edit_goal_popup(g)
-                    with c3:
-                        if st.button("🗑️ Delete", key=f"del_goal_btn_{g['id']}", help=f"Delete {g['name']}", **FULL):
-                            open_delete_goal_confirm_popup(g["name"])
+
+            def _toggle_goal_open(name):
+                opened = set(st.session_state.get("goal_open", set()))
+                opened.symmetric_difference_update({name})
+                st.session_state["goal_open"] = opened
+
+            open_goals = st.session_state.get("goal_open", set())
+            used_colors = set()
+            # Cards are listed by due date; cash is still allocated by priority (see simulate_goal_allocation)
+            for g in sorted(goals, key=lambda x: (x["due_date"], x["name"])):
+                r = res_base[g["name"]]
+                met_p, met_o = res_pess[g["name"]]["met"], res_opt[g["name"]]["met"]
+                col = get_unique_goal_color(g["name"], used_colors)
+                p_col = PRIORITY_STYLE[g["priority"]][1]
+                if g["days_left"] < 0:
+                    time_lbl = f"past due ({fmt_months_days(abs(g['days_left']))})"
+                elif g["days_left"] == 0:
+                    time_lbl = "due today"
+                else:
+                    time_lbl = f"{fmt_months_days(g['days_left'])} left"
+
+                if r["met"] and met_p:
+                    status, s_bg, s_fg, conf = "On track", "rgba(16,185,129,0.18)", "#10b981", "even at the low end of the error bars"
+                elif r["met"]:
+                    status, s_bg, s_fg, conf = "On track", "rgba(16,185,129,0.18)", "#10b981", "at risk if cash flow lands low"
+                elif met_o:
+                    status, s_bg, s_fg, conf = "At risk", "rgba(245,158,11,0.20)", "#d97706", "met only if cash flow lands high"
+                else:
+                    status, s_bg, s_fg, conf = "Not met by due date", "rgba(239,68,68,0.16)", "#ef4444", f"short ₪{r['shortfall']:,.0f}"
+
+                if r["met"]:
+                    eta_lbl = f"Cash requirement met by {g['due_date']:%d/%m/%y}"
+                elif r["eta_m"] is not None:
+                    eta_lbl = f"Reachable around {month_to_date(r['eta_m']):%m/%y} (+{r['eta_m'] - r['due_m']} mo)"
+                else:
+                    eta_lbl = f"Not reachable within {horizon // 12} years at the current rate"
+
+                fill_pct = 100.0 if r["met"] else min(100.0, r["available"] / g["target"] * 100.0)
+                gap_val = r["available"] - g["target"]
+                gap_lbl = ("Buffer", fmt_ils(gap_val)) if gap_val >= 0 else ("Gap", fmt_ils(-gap_val))
+                is_open = g["name"] in open_goals
+                tips_html = ""
+                if is_open:
+                    tips = goal_suggestions(g, r) if not r["met"] else []
+                    if tips:
+                        tips_html = '<div class="goal-tips"><b>Ways to reach it</b><ol>' + "".join(f"<li>{t}</li>" for t in tips) + "</ol></div>"
+                    elif r["met"]:
+                        tips_html = '<div class="goal-tips" style="background:rgba(16,185,129,0.10);border-color:rgba(16,185,129,0.4);">This goal is funded on time. No changes needed.</div>'
+                # Every card opens on tap; the open card shows its tips and, at its bottom, priority / edit / delete
+                tap_hint = "" if is_open else '<div class="goal-meta goal-hint">Tap for details ▾</div>'
+
+                goal_box = st.container()
+                goal_box.markdown(
+                    '<div class="ft-marker tap-card' + (' goal-open-wrap' if is_open else '') + '"></div>'
+                    + (f'<style>.st-key-goal_ctrl_{g["id"]} {{ border-left-color: {col} !important; }}</style>' if is_open else ''),
+                    unsafe_allow_html=True,
+                )
+                goal_box.markdown(goal_card_html({
+                    "col": col, "p_col": p_col, "priority": g["priority"], "due_lbl": f"{g['due_date']:%d/%m/%y}",
+                    "time_lbl": time_lbl, "name": g["name"], "target": g["target"], "s_bg": s_bg, "s_fg": s_fg,
+                    "status": status, "conf": conf, "eta_lbl": eta_lbl, "fill_pct": fill_pct,
+                    "filled_now": alloc_now.get(g["name"], 0), "free_at_due": r["available"], "gap": gap_lbl,
+                    "tap_hint": tap_hint, "tips_html": tips_html, "open": is_open,
+                }), unsafe_allow_html=True)
+                goal_box.button(" ", key=f"goal_tap_{g['id']}", on_click=_toggle_goal_open, args=(g["name"],), **FULL)
+                if is_open:
+                    with st.container(key=f"goal_ctrl_{g['id']}"):
+                        c1, c2, c3 = st.columns([1.7, 1, 1], vertical_alignment="center")
+                        with c1:
+                            marker("goal-ctrl-marker")
+                            wkey = f"goal_prio_{g['id']}_{hashlib.md5(g['name'].encode('utf-8')).hexdigest()[:8]}_{g['priority']}"
+                            mobile_selectbox(
+                                "Priority", options=GOAL_PRIORITIES, index=GOAL_PRIORITIES.index(g["priority"]),
+                                format_func=lambda p: f"{p} priority", label_visibility="collapsed",
+                                key=wkey, on_change=_set_goal_priority, args=(g["name"], wkey, g["target"], g["due_str"]),
+                            )
+                        with c2:
+                            if st.button("✏️ Edit", key=f"edit_goal_btn_{g['id']}", help=f"Edit {g['name']}", **FULL):
+                                open_edit_goal_popup(g)
+                        with c3:
+                            if st.button("🗑️ Delete", key=f"del_goal_btn_{g['id']}", help=f"Delete {g['name']}", **FULL):
+                                open_delete_goal_confirm_popup(g["name"])
 
 
-# ----------------- BUDGETS -----------------
+    # ----------------- BUDGETS -----------------
+    _goals_tab_fragment()
+
+
 elif active_tab == "Budgets":
     st.markdown("##### Monthly Budgets")
     if all_yms:
@@ -7288,7 +7743,7 @@ elif active_tab == "Recurring":
     st.markdown("##### Recurring Charges & Subscriptions")
     st.caption("Bills and subscriptions: the same merchant, or a similar name, charged 3+ times in different months, "
                "however far apart. Dining, groceries, shopping and canteens are left out. Tap one to see all its charges.")
-    rec_df = detect_recurring_charges(expenses_df)
+    rec_df = _memo("recurring", TODAY, lambda: detect_recurring_charges(expenses_df))
     if rec_df.empty:
         st.info("No recurring charges detected yet. OKwallet needs at least 3 charges from the same merchant in different months.")
     else:
@@ -7310,45 +7765,35 @@ elif active_tab == "Recurring":
             unsafe_allow_html=True,
         )
 
-        def _toggle_rec_open(key):
-            opened = set(st.session_state.get("rec_open", set()))
-            opened.symmetric_difference_update({key})
-            st.session_state["rec_open"] = opened
-
         def _render_rec_cards(df, prefix):
-            opened = st.session_state.get("rec_open", set())
+            # Each card is a <details> box: it opens and closes in the phone, with no trip to the server
+            cards = []
             for i, r in df.reset_index(drop=True).iterrows():
                 icon, ccol = get_cat_icon_color(r["category"])
                 clean_name = re.sub(r"\s*\(#.*?#\)", "", str(r["name"])).strip()
                 next_lbl = f"next ~{r['next']:%d/%m/%y}" if r["active"] else f"last {r['last']:%d/%m/%y}"
                 # Bills that are not monthly (or vary) also show what they cost per month
                 eq = f"≈₪{r['monthly_equiv']:,.0f}/mo" if abs(r["monthly_equiv"] - r["typical"]) > 0.1 * r["typical"] else ""
-                with st.container():
-                    marker("tap-card")
-                    st.markdown(
-                        f'<div class="ft-card rec-card" style="border-left:4px solid {ccol};">'
-                        f'<div class="tx-icon">{icon}</div>'
-                        f'<div class="rec-main"><div class="rec-name">{esc(clean_name)}</div>'
-                        f'<div class="tx-meta">{next_lbl} • {r["count"]} charges</div></div>'
-                        f'<div class="rec-right"><div class="rec-amt">₪{r["typical"]:,.0f}</div><div class="ft-sub">{eq}</div></div>'
-                        f'<div class="rec-chev">{"▾" if r["key"] in opened else "▸"}</div></div>',
-                        unsafe_allow_html=True,
-                    )
-                    st.button(" ", key=f"{prefix}_{i}", on_click=_toggle_rec_open, args=(r["key"],), **FULL)
-                if r["key"] in opened:
-                    rows_html = "".join(
-                        f'<div class="rec-tx"><span class="rec-tx-date">{fmt_short_date(t["date"])}</span>'
-                        f'<span class="rec-tx-desc">{esc(t["description"])}</span>'
-                        f'<span class="rec-tx-amt">₪{t["amount"]:,.2f}</span></div>'
-                        for t in r["txs"]
-                    )
-                    total = sum(t["amount"] for t in r["txs"])
-                    st.markdown(
-                        f'<div class="ft-card rec-tx-list" style="border-left:4px solid {ccol};">{rows_html}'
-                        f'<div class="rec-tx rec-tx-total"><span class="rec-tx-date"></span><span class="rec-tx-desc">Total ({len(r["txs"])} charges)</span>'
-                        f'<span class="rec-tx-amt">₪{total:,.2f}</span></div></div>',
-                        unsafe_allow_html=True,
-                    )
+                rows_html = "".join(
+                    f'<div class="rec-tx"><span class="rec-tx-date">{fmt_short_date(t["date"])}</span>'
+                    f'<span class="rec-tx-desc">{esc(t["description"])}</span>'
+                    f'<span class="rec-tx-amt">₪{t["amount"]:,.2f}</span></div>'
+                    for t in r["txs"]
+                )
+                total = sum(t["amount"] for t in r["txs"])
+                cards.append(
+                    f'<details class="rec-det"><summary>'
+                    f'<div class="ft-card rec-card" style="border-left:4px solid {ccol};">'
+                    f'<div class="tx-icon">{icon}</div>'
+                    f'<div class="rec-main"><div class="rec-name">{esc(clean_name)}</div>'
+                    f'<div class="tx-meta">{next_lbl} • {r["count"]} charges</div></div>'
+                    f'<div class="rec-right"><div class="rec-amt">₪{r["typical"]:,.0f}</div><div class="ft-sub">{eq}</div></div>'
+                    f'<div class="rec-chev">▸</div></div></summary>'
+                    f'<div class="ft-card rec-tx-list" style="border-left:4px solid {ccol};">{rows_html}'
+                    f'<div class="rec-tx rec-tx-total"><span class="rec-tx-date"></span><span class="rec-tx-desc">Total ({len(r["txs"])} charges)</span>'
+                    f'<span class="rec-tx-amt">₪{total:,.2f}</span></div></div></details>'
+                )
+            st.markdown('<div class="rec-list">' + "".join(cards) + "</div>", unsafe_allow_html=True)
 
         if not active_rec.empty:
             _render_rec_cards(active_rec, "rec_act")
