@@ -30,7 +30,7 @@ import streamlit.components.v1 as components
 # ==============================================================================
 # 0. VERSION
 # ==============================================================================
-APP_VERSION = "45.0"
+APP_VERSION = "46.0"
 APP_BUILD_DATE = "2026-12-05"
 
 # Web3Forms access key for "Add a suggestion" (web3forms.com). It can only send mail to the
@@ -39,6 +39,16 @@ WEB3FORMS_KEY = "81bccb79-37cc-4d2d-9a38-172a73d60904"
 
 # Short update history for the "What's new" pop-up (newest first). Full details: CHANGELOG.md.
 WHATS_NEW = [
+    ("46.0", "2026-12-07", [
+        "New Categories window in the menu: see all your categories, add new ones, or erase one and choose where its transactions go.",
+        "Add Transaction has the same currencies and exchange rates as Edit. The edit window starts fresh every time it opens.",
+        "Month cards keep one size, the \"Month by category\" bar swipes with the card, and nothing jumps after a swipe.",
+        "Categories by Month can be shown as columns or as a continuous chart.",
+        "An arrow at the top takes you back up smoothly once you scroll down.",
+        "Goals keep their tips every time you open them, and cards close and open without jumps.",
+        "Recurring bills open as one card. Imports show a clear result with the number of new transactions.",
+        "Info bubbles and menus always stay on screen.",
+    ]),
     ("45.0", "2026-12-05", [
         "Hever orders PDFs saved with \"Microsoft Print to PDF\" can now be read. Each Hever charge is renamed to the first 30 letters of its item.",
         "Edit a transaction's name, date, amount and currency. For a foreign currency, enter the exchange rate; USD and EUR rates are filled in for you.",
@@ -139,6 +149,7 @@ _STATE_DEFAULTS = {
     "upload_preview_sig": None,
     "upload_preview_sums": None,
     "home_mix_mode": "₪",
+    "home_mix_kind": "Continuous",
     "an_show_expenses": True,
     "an_selected_cats": None,
     "an_ym_range": None,
@@ -1144,6 +1155,62 @@ BLK(goal-open-wrap) { margin-bottom: 0 !important; }
 .gi-list { display: flex; flex-direction: column; gap: 7px; margin: 2px 0 10px 0; font-size: 0.78rem; line-height: 1.35; }
 .gi-row { display: flex; gap: 8px; align-items: flex-start; }
 .gi-row .gi-n { flex-shrink: 0; margin-top: 1px; }
+/* Info bubbles and pop-overs never wider than the screen (the script also nudges them back inside) */
+div[data-baseweb="tooltip"], div[data-baseweb="popover"], .react-aria-Popover, [role="tooltip"] { max-width: calc(100vw - 16px) !important; }
+[data-testid="stTooltipContent"], div[data-baseweb="tooltip"] > div, [role="tooltip"] > div {
+    max-width: min(320px, calc(100vw - 24px)) !important; white-space: normal !important; overflow-wrap: anywhere; box-sizing: border-box;
+}
+[data-testid="stTooltipContent"] { border: 1px solid var(--border-col) !important; border-radius: 10px !important; box-shadow: 0 6px 18px rgba(0,0,0,0.18) !important; }
+/* Back-to-top arrow: shows once the OKwallet title has scrolled away */
+#ft-top-btn {
+    position: fixed; top: calc(var(--safe-t, 0px) + 10px); left: 50%; z-index: 990;
+    width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--border-col);
+    background: var(--bg-card); color: var(--text-main); box-shadow: 0 4px 14px rgba(0,0,0,0.18);
+    display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
+    opacity: 0; pointer-events: none; transform: translate(-50%, -8px) scale(0.9);
+    transition: opacity 0.2s ease, transform 0.2s ease; -webkit-tap-highlight-color: transparent;
+}
+#ft-top-btn.show { opacity: 0.94; pointer-events: auto; transform: translate(-50%, 0) scale(1); }
+#ft-top-btn svg { width: 20px; height: 20px; }
+/* Import result */
+.imp-banner { border-radius: 14px; padding: 12px 14px; margin: 6px 0 10px 0; border: 1px solid; }
+.imp-banner.ok { background: rgba(16,185,129,0.12); border-color: rgba(16,185,129,0.45); }
+.imp-banner.warn { background: rgba(245,158,11,0.12); border-color: rgba(245,158,11,0.45); }
+.imp-banner.bad { background: rgba(239,68,68,0.12); border-color: rgba(239,68,68,0.45); }
+.imp-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.9rem; }
+.imp-ico { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%;
+    font-size: 0.75rem; font-weight: 800; color: #fff !important; background: #10b981; flex-shrink: 0; }
+.imp-banner.warn .imp-ico { background: #f59e0b; }
+.imp-banner.bad .imp-ico, .imp-file.bad .imp-ico { background: #ef4444; }
+.imp-nums { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; }
+.imp-num { display: flex; align-items: baseline; gap: 6px; }
+.imp-num b { font-size: 1.55rem; font-weight: 800; line-height: 1.1; }
+.imp-num span { font-size: 0.78rem; color: var(--text-sub) !important; }
+.imp-num.dim b { font-size: 1.1rem; color: var(--text-sub) !important; }
+.imp-split { font-size: 0.75rem; color: var(--text-sub) !important; margin-top: 2px; }
+.imp-file { display: flex; gap: 10px; align-items: flex-start; padding: 9px 11px; margin-bottom: 6px; border-radius: 12px;
+    background: var(--bg-card); border: 1px solid var(--border-col); }
+.imp-file .imp-ico { margin-top: 1px; }
+.imp-body { min-width: 0; flex: 1; }
+.imp-name { font-size: 0.82rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-meta { font-size: 0.72rem; color: var(--text-sub) !important; margin-top: 1px; }
+.imp-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.imp-chip { font-size: 0.7rem; padding: 2px 8px; border-radius: 999px; background: var(--bg-elevated); color: var(--text-sub) !important; }
+.imp-chip.add { background: rgba(16,185,129,0.15); color: #059669 !important; font-weight: 700; }
+.imp-chip.bad { background: rgba(239,68,68,0.14); color: #dc2626 !important; white-space: normal; }
+/* Pop-ups paint every span in the menu text colour: these keep their own colours */
+div[data-testid="stDialog"] [role="dialog"] span.imp-ico { color: #fff !important; }
+div[data-testid="stDialog"] [role="dialog"] .imp-num span, div[data-testid="stDialog"] [role="dialog"] span.imp-chip,
+div[data-testid="stDialog"] [role="dialog"] span.cat-n { color: var(--text-sub) !important; }
+div[data-testid="stDialog"] [role="dialog"] span.imp-chip.add { color: #10b981 !important; }
+div[data-testid="stDialog"] [role="dialog"] span.imp-chip.bad { color: #ef4444 !important; }
+/* Categories window */
+.cat-row { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; min-width: 0; }
+.cat-row b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.cat-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.cat-n { margin-left: auto; font-size: 0.72rem; color: var(--text-sub) !important; white-space: nowrap; padding-left: 6px; }
+.cat-sub { font-size: 0.74rem; color: var(--text-sub) !important; margin: 4px 0 2px 0; }
+.cat-flash { font-size: 0.8rem; padding: 7px 10px; border-radius: 10px; background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.4); }
 /* Numbers stay black on amber in dark mode too (beats the dialog-wide light text colour) */
 div[data-testid="stDialog"] [role="dialog"] span.gi-n:not(.gi-plain), .stApp span.gi-n:not(.gi-plain) { color: #111111 !important; }
 /* Section title with a small round "i" button right after it */
@@ -1248,7 +1315,16 @@ div[data-testid="stElementContainer"]:has(> div[data-testid="stMarkdown"] .ft-pe
 .ft-peek { position: absolute; top: 0; width: 100%; }
 .ft-peek-prev { right: calc(100% + 16px); }
 .ft-peek-next { left: calc(100% + 16px); }
-.ft-peek-nav { min-height: 2.3rem; display: flex; flex-direction: column; justify-content: center; margin-bottom: 0.6rem; }
+.ft-peek-nav { min-height: var(--ft-nav-h, 2.3rem); display: flex; flex-direction: column; justify-content: center; margin-bottom: var(--ft-gap, 0.6rem); }
+.ft-peek-exp {
+    margin-top: var(--ft-gap, 0.6rem); height: var(--ft-exp-h, 2.6rem); display: flex; align-items: center; gap: 10px;
+    padding: 0 14px; box-sizing: border-box; background: var(--bg-card); border: 1px solid var(--border-col); border-radius: 12px;
+    font-size: 0.875rem; color: var(--text-main) !important;
+}
+.ft-peek-chev { font-size: 1.1rem; line-height: 1; color: var(--text-sub) !important; }
+/* Month cards share one height (the tallest seen), so what is below them doesn't jump */
+.pm-card { min-height: var(--ft-pm-h, 0px); box-sizing: border-box; display: flex; flex-direction: column; }
+.pm-card .pm-note { margin-top: auto; }
 @media (prefers-reduced-motion: reduce) {
     [data-testid="stExpanderDetails"], div[class*="st-key-goal_ctrl_"], div[class*="st-key-ds_ctrl_"], .goal-tips, .rec-tx-list,
     .pm-cats > .pm-cat, .rec-tx-list > .rec-tx, .goal-tips li, div[class*="st-key-trip_jump_"] { animation: none !important; }
@@ -1272,13 +1348,16 @@ div[data-testid="stElementContainer"]:has(> div[data-testid="stMarkdown"] .ft-pe
 .rec-right { flex-shrink: 0; text-align: right; }
 .rec-amt { font-size: 0.90rem; font-weight: 800; }
 .rec-chev { flex-shrink: 0; color: var(--text-sub) !important; font-size: 0.8rem; }
-.rec-tx-list { margin: -2px 0 8px 10px; padding: 4px 10px; }
+/* An open bill and its charges form one card: the list drops out of the bill's own box */
+.rec-tx-list { margin: 0; padding: 4px 12px 6px 12px; border-top: 1px dashed var(--border-col) !important;
+    border-top-left-radius: 0 !important; border-top-right-radius: 0 !important; }
 .rec-det { margin-bottom: 6px; }
 .rec-det > summary { list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .rec-det > summary::-webkit-details-marker { display: none; }
-.rec-det > summary .rec-card { margin-bottom: 0; transition: border-color 0.15s, background 0.15s; }
+.rec-det > summary .rec-card { margin-bottom: 0; transition: border-color 0.15s, background 0.15s, border-radius 0.2s ease; }
 .rec-det > summary:hover .rec-card, .rec-det[open] > summary .rec-card { border-color: var(--sel-border); }
-.rec-det[open] > .rec-tx-list { margin-top: 6px; }
+.rec-det[open]:not(.ft-closing) > summary .rec-card { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom-color: transparent; }
+.rec-det[open] > .rec-tx-list { border-right-color: var(--sel-border); border-bottom-color: var(--sel-border); }
 .rec-chev { transition: transform 0.2s ease; }
 .rec-det[open] .rec-chev { transform: rotate(90deg); }
 .rec-tx { display: flex; align-items: center; gap: 8px; font-size: 0.76rem; padding: 4px 0; border-top: 1px dashed var(--border-col); }
@@ -1307,7 +1386,7 @@ def inject_theme_css(dark_mode: bool):
 
 # Helper code is installed ONCE into the main page (not the iframe), so its listeners survive the
 # iframe being replaced on every Streamlit rerun. Each rerun only updates the theme and re-runs the hooks.
-_UX_CORE_VERSION = "45.0-4"
+_UX_CORE_VERSION = "46.0-6"
 _UX_CORE_JS = r"""
 (function() {
     const win = window;
@@ -1533,7 +1612,35 @@ _UX_CORE_JS = r"""
         }, 2000);
     }
 
+    // Month swipe zone: peeks copy the real spacing, and every month card gets the height of the tallest one
+    function syncPmZone() {
+        const mk = doc.querySelector('.ft-swipe-zone[data-prev="pm_prev_btn"]');
+        const blk = mk ? mk.closest('div[data-testid="stVerticalBlock"]') : null;
+        if (!blk || win.__ftSlide) return;
+        const cs = win.getComputedStyle(blk);
+        blk.style.setProperty('--ft-gap', cs.rowGap && cs.rowGap !== 'normal' ? cs.rowGap : '1rem');
+        const nav = blk.querySelector('.st-key-pm_prev_btn');
+        const navRow = nav ? nav.closest('div[data-testid="stHorizontalBlock"]') : null;
+        if (navRow && navRow.offsetHeight) blk.style.setProperty('--ft-nav-h', navRow.offsetHeight + 'px');
+        const sumEl = blk.querySelector('[data-testid="stExpander"] summary');
+        if (sumEl && sumEl.offsetHeight) blk.style.setProperty('--ft-exp-h', sumEl.closest('[data-testid="stExpander"]').querySelector('summary').offsetHeight + 2 + 'px');
+        const w = Math.round(blk.offsetWidth);
+        const keyW = 'ftPmH_' + w;
+        let maxH = parseFloat((win.sessionStorage && win.sessionStorage.getItem(keyW)) || '0');
+        blk.querySelectorAll('.pm-card').forEach(function(c) {
+            const prev = c.style.minHeight;
+            c.style.minHeight = '0px';
+            maxH = Math.max(maxH, c.offsetHeight);
+            c.style.minHeight = prev;
+        });
+        if (maxH > 0) {
+            blk.style.setProperty('--ft-pm-h', maxH + 'px');
+            try { win.sessionStorage.setItem(keyW, String(maxH)); } catch (e) {}
+        }
+    }
+
     function runAll() {
+        syncPmZone();
         if (win.__ftSlideCheck) win.__ftSlideCheck();
         watchTabSwitch();
         clearSwipeStyles();
@@ -1822,6 +1929,7 @@ _UX_CORE_JS = r"""
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 det.__ftFolding = true;
+                det.classList.add('ft-closing');     // corners round off while the list folds up
                 const anims = fold([bd], function() {
                     det.__ftFolding = false;
                     det.__ftPass = true;
@@ -1832,6 +1940,7 @@ _UX_CORE_JS = r"""
                         if (det.open && Date.now() - t0 < 1500) { win.setTimeout(tidy, 40); return; }
                         anims.forEach(function(an) { an.cancel(); });
                         bd.style.removeProperty('overflow');
+                        det.classList.remove('ft-closing');
                     };
                     win.setTimeout(tidy, 40);
                 });
@@ -1849,8 +1958,140 @@ _UX_CORE_JS = r"""
             if (!parts.length) return;
             e.preventDefault();
             e.stopImmediatePropagation();
-            fold(parts, function() { btn.__ftPass = true; btn.click(); });
+            // The card's bottom corners round off while the bar folds, so they match the closed card
+            const cardEl = card.querySelector('.goal-card.goal-open, .ds-card.ds-open');
+            const extra = [];
+            if (cardEl) {
+                extra.push(cardEl.animate([
+                    { borderBottomLeftRadius: '0px', borderBottomRightRadius: '0px' },
+                    { borderBottomLeftRadius: '14px', borderBottomRightRadius: '14px' },
+                ], { duration: 200, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }));
+            }
+            const anims = fold(parts, function() { btn.__ftPass = true; btn.click(); }).concat(extra);
+            // Streamlit reuses page elements, so the folded state must not stay on them: drop it once the card has closed
+            const t0 = Date.now();
+            const tidy = function() {
+                const stillOpen = mk.isConnected && (mk.classList.contains('goal-open-wrap') || mk.classList.contains('ds-open-wrap'));
+                if (stillOpen && Date.now() - t0 < 5000) { win.setTimeout(tidy, 50); return; }
+                anims.forEach(function(an) { try { an.cancel(); } catch (err) {} });
+                parts.forEach(function(el) { el.style.removeProperty('overflow'); });
+            };
+            win.setTimeout(tidy, 300);
         }, true);
+    }
+
+    // 4c2. Keep the card you tapped where it is on screen while the page redraws (phones without scroll anchoring
+    // would otherwise jump when a card above closes or the list redraws)
+    if (!win.__ftAnchorBound) {
+        win.__ftAnchorBound = true;
+        const ANCHOR_KEYS = /^st-key-(goal_tap_|ds_tap_|trip_cat_btn_|pm_prev_btn|pm_next_btn)/;
+        const scrollerOf = function(el) {
+            let p = el.parentElement;
+            while (p && p !== doc.body) {
+                const oy = win.getComputedStyle(p).overflowY;
+                if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+                p = p.parentElement;
+            }
+            return doc.scrollingElement || doc.documentElement;
+        };
+        let anchor = null;
+        const stop = function() { anchor = null; };
+        doc.addEventListener('touchstart', stop, { passive: true, capture: true });
+        doc.addEventListener('wheel', stop, { passive: true, capture: true });
+        doc.addEventListener('click', function(e) {
+            const holder = e.target && e.target.closest ? e.target.closest('[class*="st-key-"]') : null;
+            const kc = holder ? Array.prototype.find.call(holder.classList, function(c) { return ANCHOR_KEYS.test(c); }) : null;
+            if (!kc) return;
+            const key = kc;
+            const a = { key: key, top: holder.getBoundingClientRect().top, sc: scrollerOf(holder), t: Date.now() };
+            win.setTimeout(function() {
+                anchor = a;
+                const keep = function() {
+                    if (anchor !== a || Date.now() - a.t > 2500) return;
+                    const el = doc.querySelector('.' + a.key);
+                    if (el && el.offsetHeight) {
+                        const d = el.getBoundingClientRect().top - a.top;
+                        if (Math.abs(d) > 1) a.sc.scrollTop += d;
+                    }
+                    win.requestAnimationFrame(keep);
+                };
+                win.requestAnimationFrame(keep);
+            }, 0);
+        }, true);
+    }
+
+    // 4d. Info bubbles, menus and pickers: if one would stick out past the screen edge, slide it back inside
+    if (!win.__ftFitBound) {
+        win.__ftFitBound = true;
+        const OVL = '[data-baseweb="tooltip"], [data-baseweb="popover"], [role="tooltip"], .react-aria-Popover, [data-testid="stTooltipContent"]';
+        let looping = false;
+        const fit = function() {
+            const els = doc.querySelectorAll(OVL);
+            const vw = doc.documentElement.clientWidth || win.innerWidth, vh = win.innerHeight, M = 8;
+            let shown = 0;
+            els.forEach(function(el) {
+                if (el.parentElement && el.parentElement.closest(OVL)) return;   // only the outer box moves
+                const dx0 = parseFloat(el.dataset.ftDx || '0'), dy0 = parseFloat(el.dataset.ftDy || '0');
+                const r = el.getBoundingClientRect();
+                if (!r.width || !r.height) return;
+                shown++;
+                const l = r.left - dx0, rt = r.right - dx0, t = r.top - dy0, b = r.bottom - dy0;
+                let dx = 0, dy = 0;
+                if (rt > vw - M) dx = vw - M - rt;
+                if (l + dx < M) dx = M - l;
+                if (b > vh - M && r.height < vh - 2 * M) dy = vh - M - b;
+                if (t + dy < M) dy = M - t;
+                if (Math.abs(dx - dx0) > 0.5 || Math.abs(dy - dy0) > 0.5) {
+                    el.dataset.ftDx = String(dx); el.dataset.ftDy = String(dy);
+                    el.style.translate = (dx || dy) ? (dx + 'px ' + dy + 'px') : '';
+                }
+            });
+            return shown;
+        };
+        const loop = function() {
+            if (fit()) { win.requestAnimationFrame(loop); } else { looping = false; }
+        };
+        new MutationObserver(function() {
+            if (looping) return;
+            if (doc.querySelector(OVL)) { looping = true; win.requestAnimationFrame(loop); }   // stops once none is visible
+        }).observe(doc.body, { childList: true, subtree: true });
+    }
+
+    // 4e. Back-to-top arrow
+    if (!win.__ftTopBound) {
+        win.__ftTopBound = true;
+        let scroller = null;
+        const btn = doc.createElement('button');
+        btn.id = 'ft-top-btn';
+        btn.type = 'button';
+        btn.setAttribute('aria-label', 'Back to top');
+        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>';
+        doc.body.appendChild(btn);
+        const update = function() {
+            const t = doc.querySelector('.app-title-hdr');
+            const busy = doc.querySelector('[data-testid="stDialog"]') || doc.querySelector('.side-drawer-marker');
+            const show = !!t && !busy && t.getBoundingClientRect().bottom < 0;
+            btn.classList.toggle('show', show);
+        };
+        doc.addEventListener('scroll', function(e) {
+            const tg = e.target;
+            if (tg && tg !== doc && tg.scrollHeight > tg.clientHeight + 50) scroller = tg;
+            else if (tg === doc) scroller = null;
+            update();
+        }, { capture: true, passive: true });
+        win.setInterval(update, 700);
+        btn.addEventListener('click', function() {
+            // Glide up (eased, about half a second for any distance), the same on every phone
+            const el = scroller || doc.scrollingElement || doc.documentElement;
+            const from = el.scrollTop, t0 = performance.now();
+            const dur = Math.min(700, 320 + from / 12);
+            const step = function(now) {
+                const k = Math.min(1, (now - t0) / dur);
+                el.scrollTop = from * Math.pow(1 - k, 3);
+                if (k < 1) win.requestAnimationFrame(step);
+            };
+            if (from > 0) win.requestAnimationFrame(step);
+        });
     }
 
     // 5. Scroll to the transaction you jumped to from Home / Trips / Recurring
@@ -2940,6 +3181,27 @@ def get_app_setting_float(db_dict, key, default=0.0):
         return float(raw) if raw != "" else float(default)
     except Exception:
         return float(default)
+
+
+def get_json_setting(db_dict, key, default):
+    try:
+        v = json.loads(get_app_setting(db_dict, key, ""))
+        return v if isinstance(v, type(default)) else default
+    except Exception:
+        return default
+
+
+def category_moves(db_dict):
+    """Erased category -> the category its transactions moved to (followed to the end of a chain)."""
+    moves = {str(k): str(v) for k, v in get_json_setting(db_dict, "category_moves", {}).items() if str(k) != str(v)}
+    out = {}
+    for k in moves:
+        seen, v = {k}, moves[k]
+        while v in moves and v not in seen:
+            seen.add(v)
+            v = moves[v]
+        out[k] = v
+    return out
 
 
 def save_app_settings(settings, commit_msg="Update App_Settings"):
@@ -4907,6 +5169,13 @@ def _cached_load_preprocessed_data(db_path, db_mtime):
         trip_names += [t for t in expenses_df["trip_name"].dropna().astype(str).tolist() if t.strip()]
     defined_trips = sorted(set(t for t in trip_names if t.strip()))
 
+    # Categories you erased: their transactions (also ones imported later) show under the category you chose
+    _moves = category_moves(db)
+    if _moves:
+        for _df in (expenses_df, incomes_df):
+            if not _df.empty:
+                _df["category"] = _df["category"].replace(_moves)
+
     if not expenses_df.empty:
         expenses_df["date_dt"] = pd.to_datetime(expenses_df["date"], errors="coerce")
         expenses_df["ym"] = expenses_df["date_dt"].dt.strftime("%Y-%m")
@@ -4968,7 +5237,8 @@ def _cached_load_preprocessed_data(db_path, db_mtime):
         [str(p) for p in pd.period_range(pd.Period(all_yms[-1], freq="M"), pd.Period(all_yms[0], freq="M"), freq="M")]
         if all_yms else []
     )
-    existing_cats = set(STANDARD_CATEGORIES)
+    _hidden = set(get_json_setting(db, "hidden_categories", [])) | set(_moves)
+    existing_cats = (set(STANDARD_CATEGORIES) | set(get_json_setting(db, "custom_categories", []))) - _hidden
     if not expenses_df.empty:
         existing_cats.update(expenses_df["category"].dropna().unique().tolist())
     if not incomes_df.empty:
@@ -5139,6 +5409,37 @@ def open_transaction_edit_popup(selected_rows_df, all_categories, defined_trips,
         _rerun_app()
 
 
+def _reset_widget_keys(*prefixes):
+    """Forget what was typed the last time a window was open, so it opens with the transaction's own values."""
+    for k in [k for k in st.session_state.keys() if isinstance(k, str) and k.startswith(prefixes)]:
+        del st.session_state[k]
+
+
+def _currency_select(key, index=0):
+    codes = [c for c, _ in TOP_CURRENCIES]
+    labels = {c: f"{c} · {n}" for c, n in TOP_CURRENCIES}
+    return mobile_selectbox("Currency", options=codes, index=index, format_func=lambda c: labels[c], key=key)
+
+
+def _fx_rate_box(ccy, date_obj, amount, key, rate_default=None):
+    """The small box for a foreign currency: exchange rate (USD/EUR filled in from the downloaded daily rates,
+    others typed in) and the amount in shekels. Returns the rate (0 = not entered yet)."""
+    auto_rate, how = fx_rate_info(ccy, date_obj.isoformat())
+    if rate_default is None:
+        rate_default = float(auto_rate) if auto_rate else 0.0
+    with st.container(border=True, key=f"{key}_box"):
+        rate = st.number_input(f"Exchange rate: 1 {ccy} = ? ₪", value=round(float(rate_default), 4), min_value=0.0,
+                               step=0.01, format="%.4f", key=f"{key}_{ccy}_{date_obj.isoformat()}")
+        if how == "daily":
+            note = f"Daily rate for {fmt_short_date(date_obj.isoformat())} (downloaded). You can change it."
+        elif how == "monthly":
+            note = "Offline: using that month's average rate. You can change it."
+        else:
+            note = f"Type the {ccy} rate for that day."
+        st.caption(f"**= ₪{amount * rate:,.2f}** · {note}")
+    return float(rate)
+
+
 def _tx_basic_edit_fields(row):
     """Name, date, amount and currency inputs for one transaction. Returns the edit_* values to save
     (only the ones that differ from the imported row are filled; empty = keep the imported value)."""
@@ -5161,9 +5462,7 @@ def _tx_basic_edit_fields(row):
     with d_c1:
         new_date = st.date_input("Date", value=cur_date, format="DD/MM/YYYY", key=f"popup_edit_date_{k}")
     with d_c2:
-        labels = {c: f"{c} · {n}" for c, n in TOP_CURRENCIES}
-        new_ccy = mobile_selectbox("Currency", options=codes, index=codes.index(cur_ccy),
-                                   format_func=lambda c: labels[c], key=f"popup_edit_ccy_{k}")
+        new_ccy = _currency_select(f"popup_edit_ccy_{k}", codes.index(cur_ccy))
     auto_rate, how = fx_rate_info(new_ccy, new_date.isoformat()) if new_ccy != "ILS" else (1.0, "daily")
     if new_ccy == "ILS":
         amt_default = cur_ils
@@ -5177,20 +5476,8 @@ def _tx_basic_edit_fields(row):
     sign = -1.0 if cur_ils < 0 else 1.0
     rate = 1.0
     if new_ccy != "ILS":
-        if new_ccy == cur_ccy and pd.notna(cur_rate) and new_date == cur_date:
-            rate_default = float(cur_rate)
-        else:
-            rate_default = float(auto_rate) if auto_rate else 0.0
-        with st.container(border=True, key=f"popup_fx_box_{k}"):
-            rate = st.number_input(f"Exchange rate: 1 {new_ccy} = ? ₪", value=round(rate_default, 4), min_value=0.0,
-                                   step=0.01, format="%.4f", key=f"popup_edit_rate_{k}_{new_ccy}_{new_date.isoformat()}")
-            if how == "daily":
-                note = f"Daily rate for {fmt_short_date(new_date.isoformat())} (downloaded). You can change it."
-            elif how == "monthly":
-                note = "Offline: using that month's average rate. You can change it."
-            else:
-                note = f"Type the {new_ccy} rate for that day."
-            st.caption(f"**= ₪{new_amt * rate:,.2f}** · {note}")
+        keep = new_ccy == cur_ccy and pd.notna(cur_rate) and new_date == cur_date
+        rate = _fx_rate_box(new_ccy, new_date, new_amt, f"popup_edit_rate_{k}", float(cur_rate) if keep else None)
     new_ils = round(sign * new_amt * rate, 2)
 
     out = {c: _edit_val(row, c) for c in _TX_EDIT_COLS}
@@ -5341,10 +5628,12 @@ def open_add_transaction_popup(all_categories, defined_trips, defined_savings_ty
     with r1_c2:
         tx_date = st.date_input("Date", value=datetime.date.today(), format="DD/MM/YYYY", key="add_tx_date")
     r2_c1, r2_c2 = st.columns([1.45, 1.0])
-    with r2_c1:
-        tx_amt = st.number_input("Amount", min_value=0.0, value=0.0, step=10.0, format="%.2f", key="add_tx_amt")
     with r2_c2:
-        tx_curr_lbl = mobile_selectbox("Currency", options=["₪ (ILS)", "$ (USD)", "€ (EUR)", "£ (GBP)", "zł (PLN)"], index=0, key="add_tx_curr")
+        curr_code = _currency_select("add_tx_curr", 0)
+    with r2_c1:
+        tx_amt = st.number_input(f"Amount ({'₪' if curr_code == 'ILS' else curr_code})", min_value=0.0, value=0.0,
+                                 step=10.0, format="%.2f", key="add_tx_amt")
+    add_rate = 1.0 if curr_code == "ILS" else _fx_rate_box(curr_code, tx_date, float(tx_amt), "add_tx_rate")
 
     ac_k1, ac_k2 = st.columns([0.9, 1.35])
     with ac_k1:
@@ -5388,11 +5677,12 @@ def open_add_transaction_popup(all_categories, defined_trips, defined_savings_ty
                 st.error("Please enter a description.")
             elif float(tx_amt) <= 0:
                 st.error("Please enter an amount greater than 0.")
+            elif add_rate <= 0:
+                st.error(f"Please enter the {curr_code} exchange rate.")
             else:
                 formatted_date = tx_date.strftime("%Y-%m-%d")
-                curr_sym = tx_curr_lbl.split(" ")[0]
-                curr_code = tx_curr_lbl.split("(")[1].replace(")", "").strip()
-                amt_ils = round(float(tx_amt) * get_fx_rate_to_ils(curr_code, formatted_date), 2)
+                curr_sym = {"USD": "$", "EUR": "€", "GBP": "£", "PLN": "zł"}.get(curr_code, curr_code)
+                amt_ils = round(float(tx_amt) * add_rate, 2)
                 final_desc = desc_clean if curr_code == "ILS" else f"{desc_clean} (#{curr_sym}#)"
                 final_flag = 1 if assign_to_savings else 0
                 final_acc = target_savings_acc.strip() if assign_to_savings else ""
@@ -5413,7 +5703,7 @@ def open_add_transaction_popup(all_categories, defined_trips, defined_savings_ty
                         "description": final_desc, "original_merchant": desc_clean, "payment_method": "Manual Entry",
                         "amount": amt_ils, "voucher_id": f"MAN-{int(datetime.datetime.now().timestamp())}",
                         "hever_order_id": "",
-                        "notes": f"Manual ({tx_amt:,.2f} {curr_code})" if curr_code != "ILS" else "Manual Entry",
+                        "notes": f"Manual ({tx_amt:,.2f} {curr_code} @ {add_rate:.4f})" if curr_code != "ILS" else "Manual Entry",
                         "file_source": "Manual Entry", "is_savings": final_flag, "savings_account": final_acc,
                         "savings_type": final_type, "trip_name": target_trip,
                     }])], ignore_index=True)
@@ -5691,7 +5981,7 @@ bank_cash_now = current_liquid_cash + card_pending["total"]
 # ---- Screen settings live in the page URL too. If the phone drops the connection long enough for the server to
 # end the session (or the app restarts), the new session reads them back: same tab, filters and chart settings.
 _URL_STATE_KEYS = (
-    "active_tab", "dark_mode", "period_sel", "pm_sel", "selected_ym_range", "home_mix_mode", "home_mix_hidden",
+    "active_tab", "dark_mode", "period_sel", "pm_sel", "selected_ym_range", "home_mix_mode", "home_mix_kind", "home_mix_hidden",
     "budget_month", "act_type_filter", "act_cat_filter", "act_sort_col", "act_sort_asc", "act_page_size",
     "selected_trip_view", "an_show_expenses", "an_selected_cats", "an_ym_range", "an_show_income", "an_selected_inc_cats",
     "an_show_savings", "an_selected_sav_accts", "an_ignore_trips", "an_proj_enabled", "an_proj_months", "an_proj_conf",
@@ -5773,6 +6063,7 @@ MENU_SETTINGS = [
     ("cash", "Bank balance"),
     ("import", "Import statements"),
     ("sources", "Data sources"),
+    ("categories", "Categories"),
     ("sync", "GitHub sync"),
     ("backup", "Backup & restore"),
 ]
@@ -5826,6 +6117,123 @@ def render_side_menu():
                       on_click=_open_menu_dialog, args=("suggest",), **FULL)
 
 
+def _category_counts():
+    cnt = {}
+    for df_ in (expenses_df, incomes_df):
+        if not df_.empty:
+            for c, n in df_["category"].astype(str).value_counts().items():
+                cnt[c] = cnt.get(c, 0) + int(n)
+    return cnt
+
+
+def _erase_category(name, move_to):
+    """Erases a category. With move_to, its transactions (and its rules and budget) go to that category."""
+    u_curr = load_updates_db()
+    hidden = [h for h in get_json_setting(u_curr, "hidden_categories", []) if h != name] + [name]
+    custom = [c for c in get_json_setting(u_curr, "custom_categories", []) if c != name]
+    moves = {k: v for k, v in get_json_setting(u_curr, "category_moves", {}).items() if k != name}
+    if move_to:
+        moves[name] = move_to
+        rules = u_curr["Custom_Rules"]
+        if not rules.empty:
+            rules.loc[rules["assigned_category"].astype(str) == name, "assigned_category"] = move_to
+        tx_up = u_curr["Transaction_Updates"]
+        if not tx_up.empty and "category" in tx_up.columns:
+            tx_up.loc[tx_up["category"].astype(str) == name, "category"] = move_to
+    bud = u_curr.get("Budgets")
+    if bud is not None and not bud.empty:
+        u_curr["Budgets"] = bud[bud["category"].astype(str) != name].reset_index(drop=True)
+    s_df = u_curr["App_Settings"]
+    keys = {"hidden_categories", "custom_categories", "category_moves"}
+    s_df = s_df[~s_df["key"].astype(str).isin(keys)]
+    u_curr["App_Settings"] = pd.concat([s_df, pd.DataFrame([
+        {"key": "hidden_categories", "value": json.dumps(hidden, ensure_ascii=False)},
+        {"key": "custom_categories", "value": json.dumps(custom, ensure_ascii=False)},
+        {"key": "category_moves", "value": json.dumps(moves, ensure_ascii=False)},
+    ])], ignore_index=True)
+    write_updates_db(u_curr, commit_msg=f"Erase category {name}" + (f" -> {move_to}" if move_to else ""))
+
+
+def _add_category(name):
+    u_curr = load_updates_db()
+    custom = [c for c in get_json_setting(u_curr, "custom_categories", []) if c != name] + [name]
+    hidden = [h for h in get_json_setting(u_curr, "hidden_categories", []) if h != name]
+    moves = {k: v for k, v in get_json_setting(u_curr, "category_moves", {}).items() if k != name}
+    s_df = u_curr["App_Settings"]
+    s_df = s_df[~s_df["key"].astype(str).isin({"hidden_categories", "custom_categories", "category_moves"})]
+    u_curr["App_Settings"] = pd.concat([s_df, pd.DataFrame([
+        {"key": "hidden_categories", "value": json.dumps(hidden, ensure_ascii=False)},
+        {"key": "custom_categories", "value": json.dumps(custom, ensure_ascii=False)},
+        {"key": "category_moves", "value": json.dumps(moves, ensure_ascii=False)},
+    ])], ignore_index=True)
+    write_updates_db(u_curr, commit_msg=f"Add category {name}")
+
+
+@st.dialog("Categories")
+def open_categories_dialog():
+    counts = _category_counts()
+    cats = sorted(all_categories, key=lambda c: str(c).lower())
+    flash = st.session_state.pop("cat_flash", "")
+    if flash:
+        st.markdown(f'<div class="cat-flash">{esc(flash)}</div>', unsafe_allow_html=True)
+
+    a1, a2 = st.columns([2.2, 1], vertical_alignment="bottom")
+    with a1:
+        new_cat = st.text_input("New category", placeholder="e.g., Pets", max_chars=40, key="cat_new_name")
+    with a2:
+        if st.button("Add", key="cat_add_btn", type="primary", **FULL):
+            nm = new_cat.strip()
+            if not nm:
+                st.session_state["cat_flash"] = "Type a name first."
+            elif nm in cats:
+                st.session_state["cat_flash"] = f"'{nm}' already exists."
+            else:
+                _add_category(nm)
+                st.session_state["cat_flash"] = f"Added '{nm}'."
+                st.session_state.pop("cat_new_name", None)
+            st.session_state["open_dlg"] = "categories"
+            _rerun_app()
+
+    pending = st.session_state.get("cat_del_pending")
+    if pending and pending in cats:
+        n = counts.get(pending, 0)
+        with st.container(border=True, key="cat_del_box"):
+            if n:
+                st.markdown(f"**Erase '{esc(pending)}'?** {n} transaction{'s' if n != 1 else ''} use it. Move them to:")
+                others = [c for c in cats if c != pending]
+                tgt = mobile_selectbox("Move to", options=others, label_visibility="collapsed", key="cat_move_to",
+                                       index=others.index("Other") if "Other" in others else 0)
+            else:
+                st.markdown(f"**Erase '{esc(pending)}'?** No transactions use it.")
+                tgt = None
+            d1, d2 = st.columns(2)
+            with d1:
+                if st.button("Erase" + (" & move" if n else ""), key="cat_del_yes", type="primary", **FULL):
+                    _erase_category(pending, tgt)
+                    st.session_state.pop("cat_del_pending", None)
+                    st.session_state["cat_flash"] = (f"Erased '{pending}'. {n} transaction{'s' if n != 1 else ''} moved to '{tgt}'."
+                                                     if n else f"Erased '{pending}'.")
+                    st.session_state["open_dlg"] = "categories"
+                    _rerun_app()
+            with d2:
+                if st.button("Cancel", key="cat_del_no", **FULL):
+                    st.session_state.pop("cat_del_pending", None)
+                    st.rerun(scope="fragment")
+
+    st.markdown(f'<div class="cat-sub">{len(cats)} categories · tap 🗑️ to erase one</div>', unsafe_allow_html=True)
+    for i, c in enumerate(cats):
+        icon, col = get_cat_icon_color(c)
+        r1, r2 = st.columns([5, 1], vertical_alignment="center")
+        with r1:
+            n = counts.get(c, 0)
+            st.markdown(f'<div class="cat-row"><span class="cat-dot" style="background:{col};"></span>{icon} <b>{esc(c)}</b>'
+                        f'<span class="cat-n">{n} tx</span></div>', unsafe_allow_html=True)
+        with r2:
+            if st.button("🗑️", key=f"cat_del_{i}", help=f"Erase {c}", **FULL):
+                st.session_state["cat_del_pending"] = c
+                st.rerun(scope="fragment")
+
+
 @st.dialog("Bank balance")
 def open_cash_dialog():
     cur_bank = float(round(bank_cash_now, 2))
@@ -5842,6 +6250,73 @@ def open_cash_dialog():
             commit_msg=f"Set bank balance to ₪{new_bank:,.2f}",
         )
         _rerun_app()
+
+
+def _import_result_html(sums, hever_renamed):
+    """The import result: one clear banner, then a small card per file (no table to scroll)."""
+    def n_(v):
+        try:
+            return int(v)
+        except Exception:
+            return 0
+    new_exp = sum(n_(x.get("New Expenses")) for x in sums)
+    new_inc = sum(n_(x.get("New Incomes")) for x in sums)
+    dup = sum(n_(x.get("Duplicates Skipped")) for x in sums)
+    errs = [x for x in sums if str(x.get("Status", "")).startswith("Error")]
+    if not any("Hever" in str(x.get("Detected Source", "")) for x in sums):
+        hever_renamed = 0      # only a Hever orders file renames charges
+    ok_files = len(sums) - len(errs)
+    tot_new = new_exp + new_inc
+    if errs and not ok_files:
+        head_cls, head_icon, head = "bad", "✕", "Import failed"
+    else:
+        head_cls, head_icon = ("warn", "!") if errs else ("ok", "✓")
+        head = f"Upload complete · {ok_files} of {len(sums)} file{'s' if len(sums) != 1 else ''} read" if errs else (
+            f"Upload complete · {len(sums)} file{'s' if len(sums) != 1 else ''} imported")
+    big = []
+    if tot_new:
+        big.append(f'<div class="imp-num"><b>{tot_new:,}</b><span>new transaction{"s" if tot_new != 1 else ""}</span></div>')
+    if hever_renamed:
+        big.append(f'<div class="imp-num"><b>{hever_renamed:,}</b><span>renamed from Hever</span></div>')
+    if dup:
+        big.append(f'<div class="imp-num dim"><b>{dup:,}</b><span>already there, skipped</span></div>')
+    if not big and not errs:
+        big.append('<div class="imp-num dim"><b>0</b><span>new · everything was already imported</span></div>')
+    split = []
+    if new_exp:
+        split.append(f"{new_exp:,} expense{'s' if new_exp != 1 else ''}")
+    if new_inc:
+        split.append(f"{new_inc:,} income{'s' if new_inc != 1 else ''}")
+    out = [f'<div class="imp-banner {head_cls}"><div class="imp-head"><span class="imp-ico">{head_icon}</span>{esc(head)}</div>'
+           f'<div class="imp-nums">{"".join(big)}</div>'
+           + (f'<div class="imp-split">{" · ".join(split)}</div>' if split else "") + "</div>"]
+    for x in sums:
+        st_txt = str(x.get("Status", ""))
+        bad = st_txt.startswith("Error")
+        chips = []
+        if not bad:
+            ne, ni, nd = n_(x.get("New Expenses")), n_(x.get("New Incomes")), n_(x.get("Duplicates Skipped"))
+            if "Hever" in str(x.get("Detected Source", "")):
+                chips.append(f'<span class="imp-chip">{esc(st_txt)}</span>')
+            else:
+                if ne:
+                    chips.append(f'<span class="imp-chip add">+{ne:,} expenses</span>')
+                if ni:
+                    chips.append(f'<span class="imp-chip add">+{ni:,} incomes</span>')
+                if nd:
+                    chips.append(f'<span class="imp-chip">{nd:,} already there</span>')
+                if not (ne or ni or nd):
+                    chips.append('<span class="imp-chip">no transactions found</span>')
+        else:
+            err_txt = re.sub(r"^Error:\s*", "", st_txt)[:160]
+            chips.append(f'<span class="imp-chip bad">{esc(err_txt)}</span>')
+        span = str(x.get("Date Span", "") or "")
+        src = "Couldn't read this file" if bad else str(x.get("Detected Source", ""))
+        meta = esc(src) + (f" · {esc(span)}" if span and span != "N/A" and not bad else "")
+        out.append(f'<div class="imp-file {"bad" if bad else "ok"}"><span class="imp-ico">{"✕" if bad else "✓"}</span>'
+                   f'<div class="imp-body"><div class="imp-name">{esc(x.get("File", ""))}</div><div class="imp-meta">{meta}</div>'
+                   f'<div class="imp-chips">{"".join(chips)}</div></div></div>')
+    return "".join(out)
 
 
 @st.dialog("Import statements")
@@ -5865,19 +6340,14 @@ def open_import_dialog():
                 h_matched = int(st.session_state.get("_last_hever_matches_updated", 0))
                 st.session_state["upload_preview_sig"] = file_sig
                 st.session_state["upload_preview_sums"] = sums
+                st.session_state["upload_preview_hever"] = h_matched
                 if tot_exp + tot_inc > 0 or h_added > 0 or h_matched > 0:
                     write_main_db(db_raw, commit_msg=f"Import statements (+{tot_exp} exp, +{tot_inc} inc)")
                     st.session_state["open_dlg"] = "import"
                     _rerun_app()
         sums = st.session_state.get("upload_preview_sums") or []
         if sums:
-            sum_df = pd.DataFrame(sums)
-            st.dataframe(sum_df[["File", "Detected Source", "New Expenses", "New Incomes", "Status"]], hide_index=True, **FULL)
-            tot_new = int(sum_df["New Expenses"].sum() + sum_df["New Incomes"].sum())
-            if tot_new > 0:
-                st.success(f"Imported {tot_new} new entries.")
-            else:
-                st.info("Everything in these files was already imported.")
+            st.markdown(_import_result_html(sums, int(st.session_state.get("upload_preview_hever") or 0)), unsafe_allow_html=True)
         if st.button("Clear upload list", key="opt_clear_up_btn", **FULL):
             st.session_state["uploader_nonce"] += 1
             st.session_state["upload_preview_sig"] = None
@@ -6360,6 +6830,7 @@ _MENU_DIALOGS = {
     "backup": open_backup_dialog,
     "whatsnew": open_whats_new_dialog,
     "suggest": open_suggest_dialog,
+    "categories": open_categories_dialog,
 }
 _dlg_name = st.session_state.pop("open_dlg", None)
 if _dlg_name != "suggest":
@@ -6873,7 +7344,8 @@ def render_month_prediction():
             p_, n_ = (months[i - 1] if i > 0 else None), (months[i + 1] if i + 1 < len(months) else None)
             body = _current_month_card_html(pi, p_) if ym == cur_ym else _past_month_card_html(pi, ym, p_, n_)
             hint = "now · swipe for past months" if ym == cur_ym else "swipe or tap ‹ ›"
-            return (f'<div class="pm-nav ft-peek-nav"><b>{pd.Timestamp(f"{ym}-01"):%B %Y}</b><span>{hint}</span></div>' + body)
+            return (f'<div class="pm-nav ft-peek-nav"><b>{pd.Timestamp(f"{ym}-01"):%B %Y}</b><span>{hint}</span></div>' + body
+                    + '<div class="ft-peek-exp"><span class="ft-peek-chev">›</span>Month by category</div>')
         _swipe_peeks(_pm_peek(prev_ym), _pm_peek(next_ym), prev_ym, next_ym)
         n1, n2, n3 = st.columns([0.55, 3, 0.55], vertical_alignment="center")
         with n1:
@@ -6938,7 +7410,7 @@ def _render_past_month_card(pi, ym, prev_ym, next_ym):
     cats = a["cats"][a["cats"] >= 1].sort_values(ascending=False)
     if cats.empty:
         return
-    with st.expander(f"{mname} by category"):
+    with st.expander("Month by category"):
         top = float(cats.iloc[0])
         rows = []
         for c, v in list(cats.items())[:12]:
@@ -7019,7 +7491,7 @@ def _render_current_month_card(pi, prev_ym):
     mname = pd.Timestamp(f"{pr['cur_ym']}-01").strftime("%B")
     pa = _month_actuals(pi, prev_ym) if prev_ym else None
     if pr["cats"]:
-        with st.expander(f"{mname} by category"):
+        with st.expander("Month by category"):
             rows = []
             for r in pr["cats"][:12]:
                 icon, col = get_cat_icon_color(r["cat"])
@@ -7233,11 +7705,23 @@ if active_tab == "Home":
         series_order = sorted(series_order, key=lambda c: (round(float(_cv.get(c, 99.0)), 3), -float(_sub[c].sum())))
 
         mode_opts = ["₪", "%"]
-        st.radio(
-            "Show as", options=mode_opts, index=mode_opts.index(st.session_state.get("home_mix_mode", "₪")),
-            horizontal=True, label_visibility="collapsed", key="_w_home_mix_mode",
-            on_change=_sync_widget_to_state, args=("home_mix_mode", "_w_home_mix_mode"),
-        )
+        kind_opts = ["Continuous", "Columns"]
+        if st.session_state.get("home_mix_kind") not in kind_opts:
+            st.session_state["home_mix_kind"] = "Continuous"
+        mk1, mk2 = st.columns([1, 1.6], vertical_alignment="center")
+        with mk1:
+            st.radio(
+                "Show as", options=mode_opts, index=mode_opts.index(st.session_state.get("home_mix_mode", "₪")),
+                horizontal=True, label_visibility="collapsed", key="_w_home_mix_mode",
+                on_change=_sync_widget_to_state, args=("home_mix_mode", "_w_home_mix_mode"),
+            )
+        with mk2:
+            st.radio(
+                "Chart type", options=kind_opts, index=kind_opts.index(st.session_state["home_mix_kind"]),
+                horizontal=True, label_visibility="collapsed", key="_w_home_mix_kind",
+                on_change=_sync_widget_to_state, args=("home_mix_kind", "_w_home_mix_kind"),
+            )
+        as_columns = st.session_state.get("home_mix_kind") == "Columns"
         pct_mode = st.session_state.get("home_mix_mode", "₪") == "%"
         mix_hidden = set(st.session_state.get("home_mix_hidden", set()))
 
@@ -7253,6 +7737,14 @@ if active_tab == "Home":
                 if cat in mix_hidden or float(sub[cat].sum()) <= 0:
                     continue
                 col = get_cat_icon_color(cat)[1]
+                if as_columns:
+                    # Columns show each month's real amounts (no smoothing)
+                    fig.add_trace(go.Bar(
+                        x=labels, y=mix_raw.loc[yms, cat].tolist(), name=short_cat(cat), marker_color=col,
+                        marker_line_width=0, customdata=mix_raw.loc[yms, cat].tolist(),
+                        hovertemplate=f"{esc(short_cat(cat))}: ₪%{{customdata:,.0f}}<extra></extra>",
+                    ))
+                    continue
                 fig.add_trace(go.Scatter(
                     x=labels, y=sub[cat].tolist(), name=short_cat(cat), mode="lines",
                     stackgroup="one", groupnorm="percent" if pct_mode else "",
@@ -7260,6 +7752,8 @@ if active_tab == "Home":
                     fillcolor=_hex_rgba(col, 0.78), customdata=mix_raw.loc[yms, cat].tolist(),
                     hovertemplate=f"{esc(short_cat(cat))}: ₪%{{customdata:,.0f}}<extra></extra>",
                 ))
+            if as_columns:
+                fig.update_layout(barmode="stack", barnorm="percent" if pct_mode else None, bargap=0.18)
             _x_axis_categories(fig, labels)
             if gray_unselected:
                 # Dim the months outside the selected range
@@ -7367,6 +7861,7 @@ elif active_tab == "Activity":
     if st.session_state.get("pending_delete_tx_df") is not None:
         open_delete_tx_confirm_popup(st.session_state["pending_delete_tx_df"])
     elif st.session_state.get("pending_edit_tx_df") is not None:
+        _reset_widget_keys("popup_edit_")
         open_transaction_edit_popup(st.session_state.pop("pending_edit_tx_df"), all_categories, defined_trips, defined_savings_types)
 
     exp_l = filtered_expenses.copy() if not filtered_expenses.empty else pd.DataFrame()
@@ -7383,6 +7878,7 @@ elif active_tab == "Activity":
     master_tx_df = pd.concat([exp_l, inc_l], ignore_index=True) if (not exp_l.empty or not inc_l.empty) else pd.DataFrame()
 
     if st.button("Add Transaction", key="act_open_add_tx_btn", type="primary", **FULL):
+        _reset_widget_keys("add_tx_")
         open_add_transaction_popup(all_categories, defined_trips, defined_savings_types)
 
     if not master_tx_df.empty:
