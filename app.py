@@ -30,7 +30,7 @@ import streamlit.components.v1 as components
 # ==============================================================================
 # 0. VERSION
 # ==============================================================================
-APP_VERSION = "48.0"
+APP_VERSION = "49.0"
 APP_BUILD_DATE = "2026-12-07"
 
 # Web3Forms access key for "Add a suggestion" (web3forms.com). It can only send mail to the
@@ -39,6 +39,12 @@ WEB3FORMS_KEY = "81bccb79-37cc-4d2d-9a38-172a73d60904"
 
 # Short update history for the "What's new" pop-up (newest first). Full details: CHANGELOG.md.
 WHATS_NEW = [
+    ("49.0", "2026-12-07", [
+        "Goal cards, data sources and the category lists on Home and in trips open and close instantly, without waiting for the app.",
+        "Category lists show the 25 biggest transactions, with a row that opens all of them in Activity.",
+        "Screens redraw faster: card bills, forecasts and trip summaries are worked out once and kept until your data changes.",
+        "Every tap answers at once: buttons press in, a thin bar runs along the top while the app works, and a new tab shows its title and an outline straight away.",
+    ]),
     ("48.0", "2026-12-07", [
         "Drop-down menus no longer open the keyboard.",
         '"Month by category" now opens inside the month card, and the text sits right under the boxes. Text that doesn\'t fit in a box moves to a new line.',
@@ -860,6 +866,11 @@ HE.update({
     "This goal is funded on time. No changes needed.": "היעד הזה ממומן בזמן. אין צורך בשינויים.",
     "Tap for details ▾": "הקישו לפרטים ▾",
     "Tap to close ▴": "הקישו לסגירה ▴",
+    "bridge": "גשר",
+    'Goal cards, data sources and the category lists on Home and in trips open and close instantly, without waiting for the app.': 'כרטיסי יעדים, מקורות נתונים ורשימות הקטגוריות בבית ובטיולים נפתחים ונסגרים מיד, בלי לחכות לאפליקציה.',
+    'Category lists show the 25 biggest transactions, with a row that opens all of them in Activity.': 'רשימות הקטגוריות מציגות את 25 העסקאות הגדולות, עם שורה שפותחת את כולן בתנועות.',
+    'Screens redraw faster: card bills, forecasts and trip summaries are worked out once and kept until your data changes.': 'המסכים מתעדכנים מהר יותר: חיובי כרטיסים, תחזיות וסיכומי טיולים מחושבים פעם אחת ונשמרים עד שהנתונים משתנים.',
+    'Every tap answers at once: buttons press in, a thin bar runs along the top while the app works, and a new tab shows its title and an outline straight away.': 'כל הקשה מגיבה מיד: כפתורים נלחצים פנימה, פס דק רץ בראש המסך בזמן שהאפליקציה עובדת, וטאב חדש מציג מיד את הכותרת ואת מתאר המסך.',
     'Drop-down menus no longer open the keyboard.': 'רשימות נפתחות כבר לא פותחות את המקלדת.',
     '"Month by category" now opens inside the month card, and the text sits right under the boxes. Text that doesn\'t fit in a box moves to a new line.': '"החודש לפי קטגוריה" נפתח עכשיו בתוך כרטיס החודש, והטקסט יושב מיד מתחת לריבועים. טקסט שלא נכנס בריבוע עובר לשורה חדשה.',
     'Goal cards close straight to their final size.': 'כרטיסי יעדים נסגרים ישר לגודל הסופי שלהם.',
@@ -1160,6 +1171,7 @@ for _en, _he in [
     ("In progress · {a#} of {b#} within budget so far", "בתהליך · {a} מתוך {b} בתוך התקציב עד עכשיו"),
     ("{n#} over budget", "{n} בחריגה"),
     ("{n#} over budget • 1 budgets", "{n} בחריגה • תקציב אחד"),
+    ("All {n#} in Activity", "כל ה־{n} בתנועות"),
     ("{n#} over budget • {b#} budgets", "{n} בחריגה • {b} תקציבים"),
     ("{p#}% used • {sub}", "{p}% נוצל • {sub}"),
     ("{v#} left", "נותרו {v}"),
@@ -2301,6 +2313,36 @@ div[data-testid="stHorizontalBlock"]:has(.pg-size-marker) { gap: 0.25rem !import
 .goal-tips { margin-top: 8px; background: rgba(245, 158, 11, 0.10); border: 1px solid rgba(245, 158, 11, 0.40); border-radius: 10px; padding: 7px 9px; font-size: 0.76rem; line-height: 1.35; }
 .goal-tips ol { margin: 4px 0 0 0; padding-inline-start: 18px; }
 .goal-tips li { margin-bottom: 3px; }
+/* Cards that open on the phone: closed by default; the helper script keeps a style in the page head that
+   shows the parts of the open ones (it survives redraws, so nothing flashes) */
+.ft-when-open { display: none !important; }
+div[class*="st-key-goal_ctrl_"], div[class*="st-key-ds_ctrl_"] { display: none !important; }
+/* Category drop-downs (Home and trips) */
+.cl-det { margin-bottom: 8px; }
+.cl-det > summary { list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cl-det > summary::-webkit-details-marker { display: none; }
+.cl-sum { display: flex; align-items: center; gap: 6px; padding: 9px 12px; background: var(--bg-card); border: 1px solid var(--border-col);
+    border-radius: 10px; font-size: 0.86rem; margin-bottom: 4px; transition: border-color 0.15s, background 0.15s; }
+.cl-det > summary:active .cl-sum { background: var(--bg-elevated); }
+.cl-det[open] > summary .cl-sum { border-color: var(--sel-border); }
+.cl-chev { color: var(--text-sub) !important; font-size: 0.8rem; transition: transform 0.2s ease; display: inline-block; }
+.cl-det[open] .cl-chev { transform: rotate(90deg); }
+.cl-name { font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-n { color: var(--text-sub) !important; font-size: 0.76rem; }
+.cl-tot { margin-inline-start: auto; font-weight: 750; white-space: nowrap; }
+.cl-pct { color: var(--text-sub) !important; font-weight: 500; font-size: 0.74rem; }
+.cl-list { padding: 4px 0 4px 0; }
+.cl-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin: 0 0 4px 14px; border-radius: 9px; background: var(--bg-card);
+    border: 1px solid var(--border-col); font-size: 0.8rem; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background 0.12s; }
+.cl-row:active, .cl-row.ft-pressed { background: var(--sel-bg); border-color: var(--sel-border); }
+.cl-desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; text-align: start; }
+.cl-date { color: var(--text-sub) !important; font-size: 0.72rem; white-space: nowrap; }
+.cl-amt { font-weight: 750; white-space: nowrap; }
+.cl-more .cl-desc { color: var(--sel-border) !important; font-weight: 650; }
+/* The hidden text box the helper script uses to send a tap to the server (the bridge) */
+.st-key-_ft_bridge { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important;
+    opacity: 0 !important; pointer-events: none !important; margin: 0 !important; padding: 0 !important; }
+div[data-testid="stElementContainer"]:has(> .st-key-_ft_bridge), div[data-testid="stElementContainer"].st-key-_ft_bridge { position: absolute !important; height: 0 !important; margin: 0 !important; overflow: hidden !important; }
 /* An open goal card continues below into a bottom bar with priority / edit / delete */
 .goal-card.goal-open { border-bottom-left-radius: 0; border-bottom-right-radius: 0; margin-bottom: 0; }
 BLK(goal-open-wrap) { margin-bottom: 0 !important; }
@@ -2416,6 +2458,27 @@ BLK(title-row) div[data-testid="stMarkdownContainer"] { margin-bottom: 0 !import
 }
 .stApp .st-key-goals_info_btn.st-key-goals_info_btn .stButton button:not([kind="primary"]) p { font-family: Georgia, "Times New Roman", serif !important; font-style: italic; font-weight: 700 !important; font-size: 0.78rem !important; color: var(--text-sub) !important; line-height: 1 !important; }
 
+/* ---------- Instant feedback ---------- */
+.stApp .stButton button, div[data-testid="stDialog"] .stButton button { transition: transform 0.08s ease, filter 0.08s ease, background 0.15s, border-color 0.15s; }
+.stApp .stButton button:active, div[data-testid="stDialog"] .stButton button:active,
+.stApp .stButton button.ft-pressed, div[data-testid="stDialog"] .stButton button.ft-pressed { transform: scale(0.96); filter: brightness(0.93); }
+.ft-card { transition: transform 0.1s ease, filter 0.1s ease; }
+.ft-card.ft-pressed { transform: scale(0.985); filter: brightness(0.97); }
+#ft-busy { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 1000000; pointer-events: none; opacity: 0; transition: opacity 0.2s; overflow: hidden; }
+#ft-busy.on { opacity: 1; }
+#ft-busy::before { content: ""; position: absolute; top: 0; bottom: 0; width: 35%; border-radius: 3px; background: var(--sel-border, #3b82f6); animation: ftBusy 0.9s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+@keyframes ftBusy { from { left: -35%; } to { left: 100%; } }
+.ft-busy-area { opacity: 0.6; transition: opacity 0.2s 0.1s; }
+#ft-skel { position: fixed; z-index: 50; display: none; pointer-events: none; }
+#ft-skel.on { display: block; animation: ft-page-in 0.15s ease-out; }
+#ft-skel .sk { border-radius: 14px; margin-bottom: 12px; background: linear-gradient(90deg, var(--bg-elevated) 25%, var(--bg-card) 50%, var(--bg-elevated) 75%);
+    background-size: 200% 100%; animation: ftShimmer 1.1s linear infinite; }
+#ft-skel .sk-hero { height: 150px; }
+#ft-skel .sk-row { height: 58px; }
+#ft-skel .sk-row.short { width: 60%; }
+@keyframes ftShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { #ft-busy::before, #ft-skel .sk { animation: none !important; } }
+
 /* ---------- Tab switch: hide the previous tab while the new one draws ---------- */
 .stApp[data-ft-nav] [data-stale="true"] { display: none !important; }
 .stApp[data-ft-nav] div[class*="st-key-page_"] { animation: ft-page-in 0.18s ease-out; }
@@ -2480,12 +2543,12 @@ div[data-testid="stDialog"] BLK(tap-card) { margin-bottom: 6px !important; }
 @keyframes ftRow { from { opacity: 0; transform: translateY(-7px); } to { opacity: 1; transform: none; } }
 [data-testid="stExpanderDetails"],
 div[class*="st-key-goal_ctrl_"], div[class*="st-key-ds_ctrl_"],
-.goal-tips, .rec-tx-list {
+.goal-tips, .rec-tx-list, .cl-list {
     animation: ftDrop 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both;
     transform-origin: top center;
 }
 [data-testid="stExpanderDetails"] > div > div[data-testid="stVerticalBlock"] > div,
-.pm-cats > .pm-cat, .rec-tx-list > .rec-tx, .goal-tips li,
+.pm-cats > .pm-cat, .rec-tx-list > .rec-tx, .goal-tips li, .cl-list > .cl-row,
 div[class*="st-key-trip_jump_"] {
     animation: ftRow 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
@@ -2615,6 +2678,9 @@ input, textarea { unicode-bidi: plaintext; }
 .pm-det-chev { transform: scaleX(-1); }
 .pm-det[open] .pm-det-chev { transform: rotate(90deg); }
 .rec-det[open] .rec-chev { transform: rotate(-90deg); }
+.cl-chev { transform: scaleX(-1); }
+.cl-det[open] .cl-chev { transform: rotate(90deg); }
+.cl-row { margin: 0 14px 4px 0; }
 .gi-stage { padding-left: 20px; padding-right: 36px; }
 .gi-stage [data-gs="l"]::before { right: auto; margin-right: 0; left: 100%; margin-left: 2px; }
 .gi-stage [data-gs="l"]::after { right: auto; left: calc(100% + 16px + 14px - 9px); }
@@ -2638,7 +2704,7 @@ def inject_theme_css(dark_mode: bool):
 
 # Helper code is installed ONCE into the main page (not the iframe), so its listeners survive the
 # iframe being replaced on every Streamlit rerun. Each rerun only updates the theme and re-runs the hooks.
-_UX_CORE_VERSION = "48.0-3"
+_UX_CORE_VERSION = "49.0-3"
 _UX_CORE_JS = r"""
 (function() {
     const win = window;
@@ -2881,6 +2947,132 @@ _UX_CORE_JS = r"""
         }, true);
     }
 
+    // 5b. Instant feedback: every tap shows at once, before the server answers.
+    //  - buttons and tap cards press in under the finger
+    //  - a thin bar runs along the top while the server works, and the part being redrawn dims a little
+    //  - a tab switch shows the new title, slides the menu away and draws an outline of a page straight away
+    if (!win.__ftFeedbackBound) {
+        win.__ftFeedbackBound = true;
+        doc.addEventListener('touchstart', function() {}, { passive: true });   // lets :active work on iPhones
+        const busy = function() {
+            let el = doc.getElementById('ft-busy');
+            if (!el) { el = doc.createElement('div'); el.id = 'ft-busy'; doc.body.appendChild(el); }
+            return el;
+        };
+        let busyTimer = null, dimmed = null;
+        const setBusy = function(on, now) {
+            win.clearTimeout(busyTimer);
+            if (on) {
+                busyTimer = win.setTimeout(function() { busy().classList.add('on'); }, now ? 0 : 150);
+            } else {
+                busy().classList.remove('on');
+                if (dimmed) { dimmed.classList.remove('ft-busy-area'); dimmed = null; }
+            }
+        };
+        const watchRun = function() {
+            const app = appRoot();
+            if (!app || app.__ftBusyObs) return;
+            app.__ftBusyObs = new MutationObserver(function() {
+                setBusy(app.getAttribute('data-test-script-state') === 'running', false);
+            });
+            app.__ftBusyObs.observe(app, { attributes: true, attributeFilter: ['data-test-script-state'] });
+        };
+        win.__ftWatchRun = watchRun;
+        win.__ftSetBusy = setBusy;
+        let pressed = null;
+        const unpress = function() {
+            const el = pressed;
+            pressed = null;
+            if (el) win.setTimeout(function() { el.classList.remove('ft-pressed'); }, 90);
+        };
+        doc.addEventListener('pointerdown', function(e) {
+            const t = e.target;
+            if (!t || !t.closest) return;
+            const b = t.closest('button');
+            if (!b) return;
+            // An invisible tap button over a card presses the card itself
+            const blk = b.closest('div[data-testid="stVerticalBlock"]');
+            const mk = blk ? blk.querySelector(':scope > div[data-testid="stElementContainer"] .tap-card') : null;
+            let el = b;
+            if (mk) {
+                const id = mk.getAttribute('data-ftmk');
+                el = (id && doc.querySelector('[data-ftcard="' + id + '"]')) || blk.querySelector('.ft-card') || b;
+            }
+            unpress();
+            pressed = el;
+            el.classList.add('ft-pressed');
+        }, true);
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(function(n) { doc.addEventListener(n, unpress, true); });
+        doc.addEventListener('scroll', unpress, true);
+        // Taps that go to the server: the bar starts at once and the block that holds the control dims
+        doc.addEventListener('click', function(e) {
+            if (e.defaultPrevented) return;
+            const t = e.target;
+            const b = t && t.closest ? t.closest('.stButton button, [data-ftsend], [role="option"], [data-testid="stCheckbox"] label') : null;
+            if (!b || (b.disabled)) return;
+            win.setTimeout(function() {
+                if (e.defaultPrevented) return;
+                setBusy(true, true);
+                const nav = b.closest('[class*="st-key-nav_"], [class*="st-key-menu_"], [class*="st-key-pm_"], [class*="st-key-trip_prev"], [class*="st-key-trip_next"], [class*="st-key-goal_tap_"], [class*="st-key-ds_tap_"]');
+                if (nav || b.closest('[role="dialog"]')) return;
+                const blk = b.closest('div[data-testid="stVerticalBlock"]');
+                if (blk && blk !== dimmed && !blk.querySelector('.ft-swipe-zone')) {
+                    if (dimmed) dimmed.classList.remove('ft-busy-area');
+                    dimmed = blk;
+                    blk.classList.add('ft-busy-area');
+                }
+            }, 0);
+        }, false);
+        // Tab switch: new title, menu slides away, a page outline until the new page has drawn
+        doc.addEventListener('click', function(e) {
+            const b = e.target && e.target.closest ? e.target.closest('[class*="st-key-nav_"] button') : null;
+            if (!b || b.getAttribute('kind') === 'primary') return;
+            const holder = b.closest('[class*="st-key-nav_"]');
+            const kc = Array.prototype.find.call(holder.classList, function(c) { return c.indexOf('st-key-nav_') === 0; });
+            const tabKey = kc ? kc.slice(11).toLowerCase() : '';
+            const lbl = doc.querySelector('.app-title-hdr .tab');
+            if (lbl) lbl.textContent = '· ' + (b.innerText || '').trim();
+            const mk = doc.querySelector('.side-drawer-marker');
+            const drawer = mk ? mk.closest('div[data-testid="stVerticalBlock"]') : null;
+            if (drawer) {
+                drawer.dataset.ftSwipe = '1';
+                drawer.style.setProperty('transition', 'transform 0.2s ease-in', 'important');
+                drawer.style.setProperty('transform', 'translateX(110%)', 'important');
+            }
+            const bd = doc.querySelector('.st-key-menu_backdrop_btn');
+            if (bd) bd.style.setProperty('opacity', '0', 'important');
+            showSkeleton(tabKey);
+        }, true);
+        const showSkeleton = function(tabKey) {
+            let sk = doc.getElementById('ft-skel');
+            if (!sk) {
+                sk = doc.createElement('div');
+                sk.id = 'ft-skel';
+                sk.innerHTML = '<div class="sk sk-hero"></div><div class="sk sk-row"></div><div class="sk sk-row"></div><div class="sk sk-row"></div><div class="sk sk-row short"></div>';
+                doc.body.appendChild(sk);
+            }
+            const hdr = doc.querySelector('.app-title-hdr');
+            const hb = hdr ? hdr.closest('div[data-testid="stHorizontalBlock"]') : null;
+            const r = hb ? hb.getBoundingClientRect() : null;
+            const main = doc.querySelector('.stMain .block-container, [data-testid="stMainBlockContainer"]');
+            const mr = main ? main.getBoundingClientRect() : null;
+            sk.style.top = ((r ? r.bottom : 70) + 10) + 'px';
+            if (mr) { sk.style.left = (mr.left + 16) + 'px'; sk.style.width = Math.max(0, mr.width - 32) + 'px'; }
+            sk.classList.add('on');
+            const t0 = Date.now();
+            const check = function() {
+                const app = appRoot();
+                const pg = tabKey && doc.querySelector('.st-key-page_' + tabKey + ':not([data-stale="true"])');
+                const ready = pg && pg.offsetHeight > 200;
+                const idle = app && app.getAttribute('data-test-script-state') === 'notRunning' && Date.now() - t0 > 400;
+                if (ready || idle || Date.now() - t0 > 8000) { sk.classList.remove('on'); return; }
+                win.setTimeout(check, 50);
+            };
+            win.setTimeout(check, 50);
+        };
+    }
+    if (win.__ftWatchRun) win.__ftWatchRun();
+
     // 6. Phones pause the page in the background. If the connection does not come back on its own, reload:
     // the URL keeps the tab and settings, so you land where you were.
     if (!win.__ftConnWatch && !win.__ftOfflineApp) {
@@ -2942,6 +3134,7 @@ _UX_CORE_JS = r"""
 
     function runAll() {
         syncPmZone();
+        closeMarkedCards();
         if (win.__ftSlideCheck) win.__ftSlideCheck();
         watchTabSwitch();
         clearSwipeStyles();
@@ -3254,37 +3447,101 @@ _UX_CORE_JS = r"""
                 });
                 return;
             }
-            // Cards that open on tap (goals, data sources): an open card folds its bar and tips before closing
+            // Cards that open on the phone (goals, data sources): no trip to the server at all
             const btn = t.closest('button');
-            if (!btn || btn.__ftPass) { if (btn) btn.__ftPass = false; return; }
-            const card = btn.closest('div[data-testid="stVerticalBlock"]');
-            const mk = card ? card.querySelector(':scope > div[data-testid="stElementContainer"] .tap-card') : null;
-            if (!mk || !(mk.classList.contains('goal-open-wrap') || mk.classList.contains('ds-open-wrap')) || reduced()) return;
-            if (!btn.closest('.stButton') || btn.closest('[class*="st-key-goal_ctrl_"], [class*="st-key-ds_ctrl_"]')) return;
-            const parts = Array.prototype.slice.call(card.querySelectorAll('.goal-tips')).concat(
-                Array.prototype.slice.call(doc.querySelectorAll('div[class*="st-key-goal_ctrl_"], div[class*="st-key-ds_ctrl_"]')));
-            if (!parts.length) return;
+            const holder = btn ? btn.closest('[class*="st-key-goal_tap_"], [class*="st-key-ds_tap_"]') : null;
+            if (!holder) return;
+            const kc = Array.prototype.find.call(holder.classList, function(c) { return /^st-key-(goal|ds)_tap_/.test(c); });
+            if (!kc) return;
             e.preventDefault();
             e.stopImmediatePropagation();
-            // The card's bottom corners round off while the bar folds, so they match the closed card
-            const cardEl = card.querySelector('.goal-card.goal-open, .ds-card.ds-open');
+            const m = kc.match(/^st-key-(goal|ds)_tap_(.+)$/);
+            const id = m[1] + '_' + m[2];
+            if (!win.__ftOpenCards.has(id)) { win.__ftSetCard(id, true); return; }
+            const cardEl = doc.querySelector('[data-ftcard="' + id + '"]');
+            const parts = (cardEl ? Array.prototype.slice.call(cardEl.querySelectorAll('.goal-tips')) : []).concat(
+                Array.prototype.slice.call(doc.querySelectorAll('.st-key-' + m[1] + '_ctrl_' + m[2])));
+            if (reduced() || !parts.length) { win.__ftSetCard(id, false); return; }
             const extra = [];
             if (cardEl) {
+                // The card's bottom corners round off while the bar folds, so they match the closed card
                 extra.push(cardEl.animate([
                     { borderBottomLeftRadius: '0px', borderBottomRightRadius: '0px' },
                     { borderBottomLeftRadius: '14px', borderBottomRightRadius: '14px' },
                 ], { duration: 200, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }));
             }
-            const anims = fold(parts, function() { btn.__ftPass = true; btn.click(); }).concat(extra);
-            // Streamlit reuses page elements, so the folded state must not stay on them: drop it once the card has closed
-            const t0 = Date.now();
-            const tidy = function() {
-                const stillOpen = mk.isConnected && (mk.classList.contains('goal-open-wrap') || mk.classList.contains('ds-open-wrap'));
-                if (stillOpen && Date.now() - t0 < 5000) { win.setTimeout(tidy, 50); return; }
+            const anims = fold(parts, function() {
+                win.__ftSetCard(id, false);
+                // Streamlit reuses page elements, so the folded state must not stay on them
                 anims.forEach(function(an) { try { an.cancel(); } catch (err) {} });
                 parts.forEach(function(el) { el.style.removeProperty('overflow'); });
-            };
-            win.setTimeout(tidy, 300);
+            }).concat(extra);
+        }, true);
+    }
+
+    // 4c1. Which tap cards are open: kept in this tab's session storage and drawn by a style in the page head
+    if (!win.__ftOpenCards) {
+        let saved = [];
+        try { saved = JSON.parse(win.sessionStorage.getItem('ftOpenCards') || '[]'); } catch (err) {}
+        win.__ftOpenCards = new Set(saved);
+        const RAD = { goal: '', ds: 'border-bottom-color: transparent;' };
+        win.__ftOpenCss = function() {
+            let el = doc.getElementById('ft-open-css');
+            if (!el) { el = doc.createElement('style'); el.id = 'ft-open-css'; doc.head.appendChild(el); }
+            const out = [];
+            win.__ftOpenCards.forEach(function(id) {
+                const m = id.match(/^(goal|ds)_(.+)$/);
+                if (!m) return;
+                const card = '[data-ftcard="' + id + '"]';
+                out.push(card + ' .ft-when-open { display: revert !important; }');
+                out.push(card + ' .ft-when-closed { display: none !important; }');
+                out.push('.ft-card' + card + ' { border-bottom-left-radius: 0; border-bottom-right-radius: 0; margin-bottom: 0; ' + (RAD[m[1]] || '') + ' }');
+                out.push('div[data-testid="stVerticalBlock"]:has(> div[data-testid="stElementContainer"] [data-ftmk="' + id + '"]) { margin-bottom: 0 !important; }');
+                out.push('div.st-key-' + m[1] + '_ctrl_' + m[2] + '.st-key-' + m[1] + '_ctrl_' + m[2] + ' { display: flex !important; }');
+            });
+            el.textContent = out.join('\n');
+        };
+        win.__ftSetCard = function(id, open) {
+            if (open) win.__ftOpenCards.add(id); else win.__ftOpenCards.delete(id);
+            try { win.sessionStorage.setItem('ftOpenCards', JSON.stringify(Array.from(win.__ftOpenCards))); } catch (err) {}
+            win.__ftOpenCss();
+        };
+        win.__ftOpenCss();
+    }
+    // After a save the server asks for a card to be folded (read each marker once)
+    function closeMarkedCards() {
+        doc.querySelectorAll('[data-ftclose]').forEach(function(el) {
+            const tag = el.getAttribute('data-ftn');
+            if (el.__ftDone === tag) return;
+            el.__ftDone = tag;
+            if (win.sessionStorage.getItem('ftClosed') === tag) return;
+            try { win.sessionStorage.setItem('ftClosed', tag); } catch (err) {}
+            el.getAttribute('data-ftclose').split(' ').forEach(function(id) { win.__ftSetCard(id, false); });
+        });
+    }
+
+    // 4c1b. The bridge: a tap on plain HTML (a transaction in a category list) is sent to the server through a hidden
+    // text box, so only that tap needs the server and nothing else has to be a Streamlit button
+    if (!win.__ftBridgeBound) {
+        win.__ftBridgeBound = true;
+        win.__ftSend = function(msg) {
+            const inp = doc.querySelector('.st-key-_ft_bridge input');
+            if (!inp) return false;
+            const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
+            setter.call(inp, msg + '|' + Date.now());
+            if (win.__ftSetBusy) win.__ftSetBusy(true, true);
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+            inp.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, charCode: 13, bubbles: true }));
+            inp.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+            return true;
+        };
+        doc.addEventListener('click', function(e) {
+            const row = e.target && e.target.closest ? e.target.closest('[data-ftsend]') : null;
+            if (!row) return;
+            e.preventDefault();
+            row.classList.add('ft-pressed');
+            win.__ftSend(row.getAttribute('data-ftsend'));
         }, true);
     }
 
@@ -3292,7 +3549,7 @@ _UX_CORE_JS = r"""
     // would otherwise jump when a card above closes or the list redraws)
     if (!win.__ftAnchorBound) {
         win.__ftAnchorBound = true;
-        const ANCHOR_KEYS = /^st-key-(goal_tap_|ds_tap_|trip_cat_btn_|pm_prev_btn|pm_next_btn)/;
+        const ANCHOR_KEYS = /^st-key-(pm_prev_btn|pm_next_btn)/;
         const scrollerOf = function(el) {
             let p = el.parentElement;
             while (p && p !== doc.body) {
@@ -4835,7 +5092,7 @@ def goal_card_html(d, badges=False):
 
     gap_l, gap_v = d["gap"]
     return squash_html(f"""
-    <div class="ft-card goal-card{' goal-open' if d.get('open') else ''}" style="{_bl()}-color:{d['col']};">
+    <div class="ft-card goal-card{' goal-open' if d.get('open') else ''}"{f' data-ftcard="{d["ftid"]}"' if d.get('ftid') else ''} style="{_bl()}-color:{d['col']};">
         <div class="goal-top">
             <div class="goal-info">
                 <div class="goal-sub"{b(1)}><span class="prio-dot" style="background:{d['p_col']};"></span><span style="color:{d['p_col']} !important;">{d['priority']}</span> · Due {d['due_lbl']} · {d['time_lbl']}</div>
@@ -7264,6 +7521,79 @@ def _jump_to_activity_tx(tx_key, ym=None, pm=None):
         st.session_state["_pending_pm_sel"] = "All Accounts"
 
 
+_CAT_LIST_ROWS = 25
+
+
+def _cat_list_html(cat_df, tx_df):
+    """'Spending by category' as plain HTML drop-downs: they open on the phone at once. Tapping a transaction
+    jumps to it in Activity through the bridge (one trip to the server, as before). Each list shows its 25 biggest
+    transactions and a row that opens the rest in Activity. Kept until the data or the rows shown change."""
+    key = (tuple(cat_df["category"].astype(str)), tuple(cat_df["Total"].round(2)), len(tx_df),
+           int(tx_df["id"].sum()) if "id" in tx_df and not tx_df.empty else 0)
+    return _memo("cat_list_html", key, lambda: _cat_list_html_now(cat_df, tx_df))
+
+
+def _cat_list_html_now(cat_df, tx_df):
+    out = []
+    for _, crow in cat_df.iterrows():
+        cat_name = str(crow["category"])
+        icon, color_hex = get_cat_icon_color(cat_name)
+        rows = []
+        txs = tx_df[tx_df["category"] == cat_name].sort_values(by=["amount", "date_dt"], ascending=[False, False])
+        n_all = len(txs)
+        txs = txs.head(_CAT_LIST_ROWS)
+        sav = txs["is_savings"].fillna(0).astype(int).tolist() if "is_savings" in txs else [0] * len(txs)
+        for tid, ym, pm, desc, dt, amt, sv in zip(txs["id"], txs.get("ym", [""] * len(txs)), txs.get("payment_method", [""] * len(txs)),
+                                                  txs["description"], txs["date"], txs["amount"], sav):
+            jump = f'jump|{"Savings" if sv == 1 else "Expense"}_{int(tid)}|{ym}|{pm}'
+            rows.append(
+                f'<div class="cl-row" data-ftsend="{esc(jump)}"><span class="cl-desc">{esc(desc)}</span>'
+                f'<span class="cl-date">{fmt_short_date(dt)}</span><span class="cl-amt">₪{amt:,.2f}</span></div>'
+            )
+        if n_all > _CAT_LIST_ROWS:
+            rows.append(f'<div class="cl-row cl-more" data-ftsend="{esc("cat|" + cat_name)}">'
+                        f'<span class="cl-desc">All {n_all} in Activity</span><span class="cl-amt">›</span></div>')
+        out.append(
+            f'<details class="cl-det"><summary><div class="cl-sum"><span class="cl-chev">▸</span>'
+            f'<span class="cl-name">{esc(cat_name)}</span><span class="cl-n">({int(crow["Count"])})</span>'
+            f'<span class="cl-tot">₪{crow["Total"]:,.0f} <span class="cl-pct">({crow["Pct"]:.1f}%)</span></span></div>'
+            f'<div class="cat-bar-bg"><div style="width:{min(100.0, crow["Pct"]):.1f}%;height:100%;background:{color_hex};border-radius:999px;"></div></div>'
+            f'</summary><div class="cl-list">{"".join(rows)}</div></details>'
+        )
+    return '<div class="cl-wrap">' + "".join(out) + "</div>"
+
+
+def _close_cards_marker():
+    """After a save, tells the phone to fold the cards listed in _ft_close_cards (read once)."""
+    ids = st.session_state.pop("_ft_close_cards", None)
+    if ids:
+        st.markdown(f'<div class="ft-marker" data-ftclose="{esc(" ".join(ids))}" data-ftn="{datetime.datetime.now().timestamp():.3f}"></div>',
+                    unsafe_allow_html=True)
+
+
+def _ft_bridge_cb():
+    """A tap on plain HTML, sent by the helper script as 'action|args...|nonce' (see __ftSend)."""
+    raw = str(st.session_state.get("_ft_bridge") or "")
+    st.session_state["_ft_bridge"] = ""
+    parts = raw.split("|")
+    if len(parts) >= 5 and parts[0] == "jump":
+        _jump_to_activity_tx(parts[1], ym=parts[2] or None, pm="|".join(parts[3:-1]) or None)
+    elif len(parts) >= 3 and parts[0] == "cat":
+        _jump_to_activity_category("|".join(parts[1:-1]))
+
+
+def _jump_to_activity_category(cat):
+    """Callback: opens Activity showing one category's expenses."""
+    st.session_state["jump_to_tx_key"] = None
+    st.session_state["active_tab"] = "Activity"
+    st.session_state["act_search"] = ""
+    st.session_state["act_type_filter"] = "All Activity"
+    st.session_state["act_cat_filter"] = cat
+    st.session_state["act_sort_col"] = "amount"
+    st.session_state["act_sort_asc"] = False
+    st.session_state["activity_page"] = 1
+
+
 def _jump_to_activity_search(text):
     st.session_state["jump_to_tx_key"] = None
     st.session_state["active_tab"] = "Activity"
@@ -7303,7 +7633,8 @@ pm_options = _pre["pm_options"]
 TODAY = datetime.date.today()
 acct_settings = get_account_settings(db, [a for a in pm_options if a != "All Accounts"])
 card_accounts = {a for a, c in acct_settings.items() if c["is_card"]}
-card_pending = compute_card_pending(expenses_df, incomes_df, acct_settings, TODAY)
+card_pending = _memo("card_pending", (TODAY, repr(sorted(acct_settings.items()))),
+                     lambda: compute_card_pending(expenses_df, incomes_df, acct_settings, TODAY))
 # current_liquid_cash = cash after every recorded charge (incl. card charges not billed yet);
 # bank_cash_now = what the bank holds today (unbilled card charges are still in the account)
 bank_cash_now = current_liquid_cash + card_pending["total"]
@@ -7391,6 +7722,7 @@ with hdr_l:
     )
 with hdr_r:
     st.button("☰", key="menu_btn", on_click=_toggle_menu, help="Menu")
+st.text_input("bridge", key="_ft_bridge", label_visibility="collapsed", on_change=_ft_bridge_cb)
 
 
 MENU_SETTINGS = [
@@ -7712,16 +8044,13 @@ def open_sync_dialog():
         st.caption(f"Saved locally ({gh['msg']})")
 
 
-def _toggle_ds_open(acct):
-    st.session_state["ds_open"] = None if st.session_state.get("ds_open") == acct else acct
-
-
 @st.dialog("Data sources", width="large")
 def open_sources_dialog():
     if st.button("Add a new data source", key="ds_add_btn", type="primary", **FULL):
         st.session_state["open_dlg"] = "source"
         _rerun_app()
     accounts = [a for a in pm_options if a != "All Accounts"]
+    _close_cards_marker()
     if not accounts:
         st.caption("No statements imported yet.")
         return
@@ -7749,19 +8078,19 @@ def open_sources_dialog():
             else:
                 lines.append(f'<div class="ds-line">Charged this month ₪{max(0.0, cycle):,.0f} · no ceiling set</div>')
         kind = "Credit card" if cfg["is_card"] else "Account"
-        is_open = st.session_state.get("ds_open") == a
-        hint = ("Payment day & ceiling" if cfg["is_card"] else "Account type") + (" ▴" if is_open else " ▾")
+        hint = "Payment day & ceiling" if cfg["is_card"] else "Account type"
+        hint_html = f'<span class="ft-when-closed">{hint} ▾</span><span class="ft-when-open">{hint} ▴</span>'
+        ftid = f"ds_{i}"
         card_box = st.container()
-        card_box.markdown('<div class="ft-marker tap-card' + (' ds-open-wrap' if is_open else '') + '"></div>',
-                          unsafe_allow_html=True)
+        card_box.markdown(f'<div class="ft-marker tap-card" data-ftmk="{ftid}"></div>', unsafe_allow_html=True)
         card_box.markdown(
-            f'<div class="ft-card ds-card{" ds-open" if is_open else ""}"><div class="row-head"><span>{esc(a)}</span>'
+            f'<div class="ft-card ds-card" data-ftcard="{ftid}"><div class="row-head"><span>{esc(a)}</span>'
             f'<span class="ds-kind {"card" if cfg["is_card"] else ""}">{kind}{"" if cfg["saved"] else " (guessed)"}</span></div>'
-            + "".join(lines) + f'<div class="ds-hint">{hint}</div></div>',
+            + "".join(lines) + f'<div class="ds-hint">{hint_html}</div></div>',
             unsafe_allow_html=True,
         )
-        card_box.button(" ", key=f"ds_tap_{i}", on_click=_toggle_ds_open, args=(a,), **FULL)
-        if is_open:
+        card_box.button(" ", key=f"ds_tap_{i}", **FULL)
+        if True:
             with st.container(key=f"ds_ctrl_{i}"):
                 is_card = st.checkbox("This is a credit card", value=cfg["is_card"], key=f"ds_card_{i}")
                 pday, lim = cfg["payment_day"], cfg["credit_limit"]
@@ -7775,7 +8104,7 @@ def open_sources_dialog():
                                               step=500.0, format="%.0f", key=f"ds_lim_{i}")
                 if st.button("Save", key=f"ds_save_{i}", type="primary", **FULL):
                     save_account_setting(a, is_card, pday, lim)
-                    st.session_state["ds_open"] = None
+                    st.session_state["_ft_close_cards"] = [f"ds_{i}"]      # the phone folds the card after saving
                     st.session_state["open_dlg"] = "sources"
                     _rerun_app()
     if not incomes_df.empty:
@@ -8423,7 +8752,15 @@ def _x_axis_categories(fig, labels, n_for_angle=None):
 
 
 def projection_inputs():
-    """Expense/income rows and months chosen in the projection settings (Analytics → Projection), all accounts."""
+    """Expense/income rows and months chosen in the projection settings (Analytics → Projection), all accounts.
+    Kept until the data or one of those settings changes."""
+    ss = st.session_state
+    key = tuple(repr(ss.get(k)) for k in ("an_proj_conf", "an_ym_range", "an_ignore_trips", "an_selected_cats", "an_show_expenses",
+                                         "an_selected_inc_cats", "an_show_income", "an_proj_opt_pess", "an_proj_monthly_savings"))
+    return _memo("projection_inputs", key, _projection_inputs_now)
+
+
+def _projection_inputs_now():
     conf = int(st.session_state.get("an_proj_conf", 1)) if int(st.session_state.get("an_proj_conf", 1)) in CONF_OPTIONS else 1
     rng = st.session_state.get("an_ym_range")
     if full_ym_list and rng and len(rng) == 2 and rng[0] in full_ym_list and rng[1] in full_ym_list:
@@ -9177,33 +9514,7 @@ if active_tab == "Home":
         )])
         render_mobile_chart(fig_donut, height=205, key="home_donut")
 
-        @_st_fragment
-        def _render_home_categories_fragment():
-            for idx_c, crow in cat_df.iterrows():
-                cat_name = str(crow["category"])
-                icon, color_hex = get_cat_icon_color(cat_name)
-                is_open = st.session_state.get("open_home_category") == cat_name
-                arrow = "▾" if is_open else "▸"
-                if st.button(f"{arrow} {cat_name} ({int(crow['Count'])})  —  ₪{crow['Total']:,.0f} ({crow['Pct']:.1f}%)",
-                             key=f"home_cat_btn_{idx_c}", **FULL):
-                    st.session_state["open_home_category"] = None if is_open else cat_name
-                    st.rerun()
-                st.markdown(
-                    f'<div class="cat-bar-bg" style="margin-top:-6px;margin-bottom:{"6px" if is_open else "8px"};">'
-                    f'<div style="width:{min(100.0, crow["Pct"]):.1f}%;height:100%;background:{color_hex};border-radius:999px;"></div></div>',
-                    unsafe_allow_html=True,
-                )
-                if is_open:
-                    cat_txs = pure_expenses[pure_expenses["category"] == cat_name].sort_values(by=["amount", "date_dt"], ascending=[False, False])
-                    for _, txr in cat_txs.iterrows():
-                        tx_key = f"Expense_{int(txr['id'])}"
-                        if st.button(f"↳ {txr['description']} • {fmt_short_date(txr['date'])}  —  ₪{txr['amount']:,.2f}",
-                                     key=f"home_jump_{tx_key}", **FULL):
-                            _jump_to_activity_tx(tx_key, ym=str(txr.get("ym", "")), pm=str(txr.get("payment_method", "")))
-                            _rerun_app()
-                    st.markdown("<div style='margin-bottom:6px;'></div>", unsafe_allow_html=True)
-
-        _render_home_categories_fragment()
+        st.markdown(_cat_list_html(cat_df, pure_expenses), unsafe_allow_html=True)
     else:
         st.info("No expenses in this period.")
 
@@ -9530,6 +9841,10 @@ elif active_tab == "Trips":
     trips_meta_df = db["Trips"].copy()
 
     def _trip_cards():
+        key = (tuple(defined_trips), repr(trips_meta_df.values.tolist()) if not trips_meta_df.empty else "")
+        return _memo("trip_cards", key, _trip_cards_now)
+
+    def _trip_cards_now():
         cards = []
         for t_name in defined_trips:
             t_tx = expenses_df[expenses_df["trip_name"] == t_name] if not expenses_df.empty else pd.DataFrame()
@@ -9651,27 +9966,7 @@ elif active_tab == "Trips":
                     )])
                     render_mobile_chart(fig_t, height=205, key="trip_donut")
 
-                    for idx_tc, crow in t_cat_df.iterrows():
-                        cat_name = str(crow["category"])
-                        icon, color_hex = get_cat_icon_color(cat_name)
-                        is_open = st.session_state.get("open_trip_category") == cat_name
-                        if st.button(f"{'▾' if is_open else '▸'} {cat_name} ({int(crow['Count'])})  —  ₪{crow['Total']:,.0f} ({crow['Pct']:.1f}%)",
-                                     key=f"trip_cat_btn_{idx_tc}", **FULL):
-                            st.session_state["open_trip_category"] = None if is_open else cat_name
-                            st.rerun()
-                        st.markdown(
-                            f'<div class="cat-bar-bg" style="margin-top:-6px;margin-bottom:{"6px" if is_open else "8px"};">'
-                            f'<div style="width:{min(100.0, crow["Pct"]):.1f}%;height:100%;background:{color_hex};border-radius:999px;"></div></div>',
-                            unsafe_allow_html=True,
-                        )
-                        if is_open:
-                            for _, txr in trip_tx[trip_tx["category"] == cat_name].sort_values(by=["amount", "date_dt"], ascending=[False, False]).iterrows():
-                                tx_prefix = "Savings" if int(txr.get("is_savings", 0) or 0) == 1 else "Expense"
-                                tx_key = f"{tx_prefix}_{int(txr['id'])}"
-                                if st.button(f"↳ {txr['description']} • {fmt_short_date(txr['date'])}  —  ₪{txr['amount']:,.2f}", key=f"trip_jump_{tx_key}", **FULL):
-                                    _jump_to_activity_tx(tx_key, ym=str(txr.get("ym", "")), pm=str(txr.get("payment_method", "")))
-                                    st.rerun()
-                            st.markdown("<div style='margin-bottom:6px;'></div>", unsafe_allow_html=True)
+                    st.markdown(_cat_list_html(t_cat_df, trip_tx), unsafe_allow_html=True)
                 else:
                     st.info(f"No transactions assigned to **{sel_trip_view}** yet. Select transactions in **Activity** and assign them to this trip.")
         _trip_detail_fragment()
@@ -10174,12 +10469,6 @@ elif active_tab == "Goals":
                 unsafe_allow_html=True,
             )
 
-            def _toggle_goal_open(name):
-                opened = set(st.session_state.get("goal_open", set()))
-                opened.symmetric_difference_update({name})
-                st.session_state["goal_open"] = opened
-
-            open_goals = st.session_state.get("goal_open", set())
             used_colors = set()
             # Cards are listed by due date; cash is still allocated by priority (see simulate_goal_allocation)
             for g in sorted(goals, key=lambda x: (x["due_date"], x["name"])):
@@ -10213,22 +10502,21 @@ elif active_tab == "Goals":
                 fill_pct = 100.0 if r["met"] else min(100.0, r["available"] / g["target"] * 100.0)
                 gap_val = r["available"] - g["target"]
                 gap_lbl = ("Buffer", fmt_ils(gap_val)) if gap_val >= 0 else ("Gap", fmt_ils(-gap_val))
-                is_open = g["name"] in open_goals
-                tips_html = ""
-                if is_open:
-                    tips = goal_suggestions(g, r) if not r["met"] else []
-                    if tips:
-                        tips_html = '<div class="goal-tips"><b>Ways to reach it</b><ol>' + "".join(f"<li>{t}</li>" for t in tips) + "</ol></div>"
-                    elif r["met"]:
-                        tips_html = '<div class="goal-tips" style="background:rgba(16,185,129,0.10);border-color:rgba(16,185,129,0.4);">This goal is funded on time. No changes needed.</div>'
-                # Every card opens on tap; the open card shows its tips and, at its bottom, priority / edit / delete
-                # The hint row stays in the open card too, so the card closes straight to its final height
-                tap_hint = '<div class="goal-meta goal-hint">' + ("Tap to close ▴" if is_open else "Tap for details ▾") + "</div>"
+                # Every card is drawn with its tips and its priority / edit / delete bar; the phone opens and closes it
+                # by itself (no trip to the server). The hint row stays in the open card, so it closes to its final height.
+                ftid = f"goal_{g['id']}"
+                tips = goal_suggestions(g, r) if not r["met"] else []
+                if tips:
+                    tips_html = '<div class="goal-tips ft-when-open"><b>Ways to reach it</b><ol>' + "".join(f"<li>{t}</li>" for t in tips) + "</ol></div>"
+                else:
+                    tips_html = '<div class="goal-tips ft-when-open" style="background:rgba(16,185,129,0.10);border-color:rgba(16,185,129,0.4);">This goal is funded on time. No changes needed.</div>'
+                tap_hint = ('<div class="goal-meta goal-hint"><span class="ft-when-closed">Tap for details ▾</span>'
+                            '<span class="ft-when-open">Tap to close ▴</span></div>')
 
                 goal_box = st.container()
                 goal_box.markdown(
-                    '<div class="ft-marker tap-card' + (' goal-open-wrap' if is_open else '') + '"></div>'
-                    + (f'<style>.st-key-goal_ctrl_{g["id"]} {{ {_bl()}-color: {col} !important; }}</style>' if is_open else ''),
+                    f'<div class="ft-marker tap-card" data-ftmk="{ftid}"></div>'
+                    f'<style>.st-key-goal_ctrl_{g["id"]} {{ {_bl()}-color: {col} !important; }}</style>',
                     unsafe_allow_html=True,
                 )
                 goal_box.markdown(goal_card_html({
@@ -10236,10 +10524,10 @@ elif active_tab == "Goals":
                     "time_lbl": time_lbl, "name": g["name"], "target": g["target"], "s_bg": s_bg, "s_fg": s_fg,
                     "status": status, "conf": conf, "eta_lbl": eta_lbl, "fill_pct": fill_pct,
                     "filled_now": alloc_now.get(g["name"], 0), "free_at_due": r["available"], "gap": gap_lbl,
-                    "tap_hint": tap_hint, "tips_html": tips_html, "open": is_open,
+                    "tap_hint": tap_hint, "tips_html": tips_html, "ftid": ftid,
                 }), unsafe_allow_html=True)
-                goal_box.button(" ", key=f"goal_tap_{g['id']}", on_click=_toggle_goal_open, args=(g["name"],), **FULL)
-                if is_open:
+                goal_box.button(" ", key=f"goal_tap_{g['id']}", **FULL)
+                if True:
                     with st.container(key=f"goal_ctrl_{g['id']}"):
                         c1, c2, c3 = st.columns([1.7, 1, 1], vertical_alignment="center")
                         with c1:
