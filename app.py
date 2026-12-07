@@ -30,7 +30,7 @@ import streamlit.components.v1 as components
 # ==============================================================================
 # 0. VERSION
 # ==============================================================================
-APP_VERSION = "47.0"
+APP_VERSION = "48.0"
 APP_BUILD_DATE = "2026-12-07"
 
 # Web3Forms access key for "Add a suggestion" (web3forms.com). It can only send mail to the
@@ -39,6 +39,13 @@ WEB3FORMS_KEY = "81bccb79-37cc-4d2d-9a38-172a73d60904"
 
 # Short update history for the "What's new" pop-up (newest first). Full details: CHANGELOG.md.
 WHATS_NEW = [
+    ("48.0", "2026-12-07", [
+        "Drop-down menus no longer open the keyboard.",
+        '"Month by category" now opens inside the month card, and the text sits right under the boxes. Text that doesn\'t fit in a box moves to a new line.',
+        "Goal cards close straight to their final size.",
+        "Hebrew: the menu and the title are where they are in English, swiping between months and trips is quick and goes the right way, and a swipe no longer opens the menu by mistake.",
+        "Hebrew: tips, recurring amounts and lists line up properly, and screens redraw faster.",
+    ]),
     ("47.0", "2026-12-07", [
         "Hebrew: switch the whole app to Hebrew (right to left) from the menu.",
         "The language choice is remembered, and your data stays as it is.",
@@ -142,6 +149,7 @@ st.set_page_config(
 HE = {}          # English text -> Hebrew (filled in section 1c at the end of this block)
 HE_RULES = []    # (compiled full-match pattern, replacement string or function)
 _I18N_CACHE = {}
+_I18N_DONE = None      # whole texts already translated; kept between reruns (see tr)
 _I18N_LATIN = re.compile(r"[A-Za-z]")
 _I18N_TAGS = re.compile(r"(<style.*?</style>|<script.*?</script>|<!--.*?-->|<[^>]+>)", re.S | re.I)
 _I18N_LOG = os.environ.get("FINTRACK_I18N_LOG", "")
@@ -340,12 +348,23 @@ def tr(s, force=False):
     """Translates text (plain, markdown or HTML) into the current language (force: into Hebrew)."""
     if not isinstance(s, str) or not s or not (force or is_he()):
         return s
+    global _I18N_DONE
+    if _I18N_DONE is None:
+        # Lives on the streamlit module, so it survives reruns; a new version or new translations start a fresh one
+        _I18N_DONE = st.__dict__.setdefault(f"_ft_i18n_done_{APP_VERSION}_{len(HE)}_{len(HE_RULES)}", {})
+    hit = _I18N_DONE.get(s)
+    if hit is not None:
+        return hit
     if "<" in s and ">" in s:
         parts = _I18N_TAGS.split(s)
         out = "".join(p if i % 2 else _tr_text(p) for i, p in enumerate(parts))
     else:
         out = _tr_text(s)
-    return out.replace("▸", "◂")      # a closed item points the reading way
+    out = out.replace("▸", "◂")      # a closed item points the reading way
+    if len(_I18N_DONE) > 30000:
+        _I18N_DONE.clear()
+    _I18N_DONE[s] = out
+    return out
 
 
 def L(template, **kw):
@@ -432,12 +451,14 @@ def _i18n_patch_streamlit():
             def w_cls(self, *a, __f=f_cls, __n=nm, **k):
                 a, k = _fix(__n, a, k, 0)
                 return __f(self, *a, **k)
+            w_cls.__wrapped__ = f_cls      # keeps the real signature visible (the filter_mode check reads it)
             setattr(_DG, nm, w_cls)
         f_mod = getattr(st, nm, None)
         if f_mod is not None and nm != "spinner":
             def w_mod(*a, __f=f_mod, __n=nm, **k):
                 a, k = _fix(__n, a, k, 0)
                 return __f(*a, **k)
+            w_mod.__wrapped__ = f_mod
             setattr(st, nm, w_mod)
     _sp = st.spinner
 
@@ -838,6 +859,12 @@ HE.update({
     "Ways to reach it": "דרכים להגיע ליעד",
     "This goal is funded on time. No changes needed.": "היעד הזה ממומן בזמן. אין צורך בשינויים.",
     "Tap for details ▾": "הקישו לפרטים ▾",
+    "Tap to close ▴": "הקישו לסגירה ▴",
+    'Drop-down menus no longer open the keyboard.': 'רשימות נפתחות כבר לא פותחות את המקלדת.',
+    '"Month by category" now opens inside the month card, and the text sits right under the boxes. Text that doesn\'t fit in a box moves to a new line.': '"החודש לפי קטגוריה" נפתח עכשיו בתוך כרטיס החודש, והטקסט יושב מיד מתחת לריבועים. טקסט שלא נכנס בריבוע עובר לשורה חדשה.',
+    'Goal cards close straight to their final size.': 'כרטיסי יעדים נסגרים ישר לגודל הסופי שלהם.',
+    'Hebrew: the menu and the title are where they are in English, swiping between months and trips is quick and goes the right way, and a swipe no longer opens the menu by mistake.': 'עברית: התפריט והכותרת נמצאים באותו מקום כמו באנגלית, ההחלקה בין חודשים וטיולים מהירה ובכיוון הנכון, והחלקה כבר לא פותחת את התפריט בטעות.',
+    'Hebrew: tips, recurring amounts and lists line up properly, and screens redraw faster.': 'עברית: הטיפים, סכומי החיובים הקבועים והרשימות מיושרים כמו שצריך, והמסכים מתעדכנים מהר יותר.',
     "Cut": "לקצץ את",
     "Move the due date to": "להזיז את תאריך היעד אל",
     "Raise its priority to": "להעלות את העדיפות לרמה",
@@ -2272,7 +2299,7 @@ div[data-testid="stHorizontalBlock"]:has(.pg-size-marker) { gap: 0.25rem !import
 .goal-kpi-v { font-size: 0.82rem; font-weight: 800; white-space: nowrap; }
 .goal-hint { margin-top: 6px; font-weight: 600; color: var(--sel-border) !important; }
 .goal-tips { margin-top: 8px; background: rgba(245, 158, 11, 0.10); border: 1px solid rgba(245, 158, 11, 0.40); border-radius: 10px; padding: 7px 9px; font-size: 0.76rem; line-height: 1.35; }
-.goal-tips ol { margin: 4px 0 0 18px; padding: 0; }
+.goal-tips ol { margin: 4px 0 0 0; padding-inline-start: 18px; }
 .goal-tips li { margin-bottom: 3px; }
 /* An open goal card continues below into a bottom bar with priority / edit / delete */
 .goal-card.goal-open { border-bottom-left-radius: 0; border-bottom-right-radius: 0; margin-bottom: 0; }
@@ -2398,7 +2425,8 @@ BLK(title-row) div[data-testid="stMarkdownContainer"] { margin-bottom: 0 !import
 .pm-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .pm-cell { background: var(--bg-elevated); border-radius: 10px; padding: 7px 8px; min-width: 0; }
 .pm-lbl { font-size: 0.64rem; color: var(--text-sub) !important; text-transform: uppercase; letter-spacing: 0.03em; }
-.pm-val { font-size: 1.02rem; font-weight: 750; margin-top: 1px; white-space: nowrap; }
+.pm-val { font-size: 1.02rem; font-weight: 750; margin-top: 1px; overflow-wrap: break-word; line-height: 1.2; }
+.pm-cell, .pm-lbl, .pm-sub { overflow-wrap: break-word; }
 .pm-sub { font-size: 0.64rem; color: var(--text-sub) !important; line-height: 1.3; }
 .pm-note { font-size: 0.68rem; color: var(--text-sub) !important; line-height: 1.45; margin-top: 7px; }
 .pm-dim { color: var(--text-sub) !important; font-weight: 500; }
@@ -2489,7 +2517,13 @@ div[data-testid="stElementContainer"]:has(> div[data-testid="stMarkdown"] .ft-pe
 .ft-peek-chev { font-size: 1.1rem; line-height: 1; color: var(--text-sub) !important; }
 /* Month cards share one height (the tallest seen), so what is below them doesn't jump */
 .pm-card { min-height: var(--ft-pm-h, 0px); box-sizing: border-box; display: flex; flex-direction: column; }
-.pm-card .pm-note { margin-top: auto; }
+.pm-det { margin-top: auto; padding-top: 8px; }
+.pm-det > summary { list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent; display: flex; align-items: center; gap: 8px;
+    font-size: 0.8rem; font-weight: 650; padding: 8px 2px 2px 2px; border-top: 1px solid var(--border-col); }
+.pm-det > summary::-webkit-details-marker { display: none; }
+.pm-det-chev { font-size: 1.05rem; line-height: 1; color: var(--text-sub) !important; transition: transform 0.2s ease; display: inline-block; }
+.pm-det[open] .pm-det-chev { transform: rotate(90deg); }
+.pm-det > .pm-cats { padding-top: 8px; }
 @media (prefers-reduced-motion: reduce) {
     [data-testid="stExpanderDetails"], div[class*="st-key-goal_ctrl_"], div[class*="st-key-ds_ctrl_"], .goal-tips, .rec-tx-list,
     .pm-cats > .pm-cat, .rec-tx-list > .rec-tx, .goal-tips li, div[class*="st-key-trip_jump_"] { animation: none !important; }
@@ -2550,13 +2584,10 @@ input, textarea { unicode-bidi: plaintext; }
 .rec-name, .rec-tx-desc { text-align: right; }
 .drawer-title { padding-left: 0; padding-right: 6px; }
 .drawer-section { margin: 4px 4px 0 0; }
-BLK(side-drawer-marker) {
-    right: auto !important; left: 0 !important;
-    border-left: none !important; border-right: 1px solid var(--menu-border) !important;
-    animation-name: ftSlideInL !important;
-}
-@keyframes ftSlideInL { from { transform: translateX(-100%); } to { transform: translateX(0); } }
-BLK(side-drawer-marker) .st-key-_w_dark_mode { margin-left: 0 !important; margin-right: auto !important; }
+/* The title row and the side menu stay where they are in English: OKwallet on the left, the menu on the right */
+.stApp div[data-testid="stHorizontalBlock"]:has(.app-title-hdr) { direction: ltr; }
+.stApp div[data-testid="stHorizontalBlock"]:has(.app-title-hdr) div[data-testid="stMarkdownContainer"] { text-align: left; }
+.app-title-hdr .tab { unicode-bidi: isolate; direction: ltr; }
 .ft-peek-prev { right: auto; left: calc(100% + 16px); }
 .ft-peek-next { left: auto; right: calc(100% + 16px); }
 .goal-card { border-left-width: 1px !important; border-right-width: 4px !important; }
@@ -2568,6 +2599,22 @@ BLK(side-drawer-marker) .st-key-_w_dark_mode { margin-left: 0 !important; margin
 .prio-dot { margin-right: 0; margin-left: 4px; }
 [data-testid="stSlider"] [data-baseweb="slider"] { direction: ltr; }
 [data-testid="stDateInputField"] { direction: ltr; }
+/* Mirrors of the left/right-specific rules in the main style sheet */
+.stApp BLK(drawer-nav) .stButton button, div BLK(drawer-nav) .stButton button { text-align: right !important; }
+.drawer-title { text-align: right; }
+.wn-new { margin-left: 0; margin-right: auto; }
+.tx-desc { text-align: right; }
+.rec-right { text-align: left; }
+.rec-det[open] > .rec-tx-list { border-right-color: var(--border-col); border-left-color: var(--sel-border); }
+.cat-n { margin-left: 0; margin-right: auto; padding-left: 0; padding-right: 6px; }
+.stApp .bh-mark { margin-right: 0; margin-left: 4px; }
+.stApp div[data-testid="stHorizontalBlock"]:has(.act-sort-hdr) > div[data-testid="stColumn"]:not(:first-child):not(:last-child) .stButton button { text-align: right !important; }
+.stApp div[data-testid="stHorizontalBlock"]:has(.act-sort-hdr) > div[data-testid="stColumn"]:last-child .stButton button { text-align: left !important; }
+.stApp div[data-testid="stHorizontalBlock"]:has(.act-sort-hdr) > div[data-testid="stColumn"]:first-child .stButton button { margin-left: 0 !important; margin-right: 4px !important; }
+.trip-card { padding: 12px 10px 12px 13px; }
+.pm-det-chev { transform: scaleX(-1); }
+.pm-det[open] .pm-det-chev { transform: rotate(90deg); }
+.rec-det[open] .rec-chev { transform: rotate(-90deg); }
 .gi-stage { padding-left: 20px; padding-right: 36px; }
 .gi-stage [data-gs="l"]::before { right: auto; margin-right: 0; left: 100%; margin-left: 2px; }
 .gi-stage [data-gs="l"]::after { right: auto; left: calc(100% + 16px + 14px - 9px); }
@@ -2591,7 +2638,7 @@ def inject_theme_css(dark_mode: bool):
 
 # Helper code is installed ONCE into the main page (not the iframe), so its listeners survive the
 # iframe being replaced on every Streamlit rerun. Each rerun only updates the theme and re-runs the hooks.
-_UX_CORE_VERSION = "47.0-4"
+_UX_CORE_VERSION = "48.0-3"
 _UX_CORE_JS = r"""
 (function() {
     const win = window;
@@ -2876,12 +2923,15 @@ _UX_CORE_JS = r"""
         const sumEl = blk.querySelector('[data-testid="stExpander"] summary');
         if (sumEl && sumEl.offsetHeight) blk.style.setProperty('--ft-exp-h', sumEl.closest('[data-testid="stExpander"]').querySelector('summary').offsetHeight + 2 + 'px');
         const w = Math.round(blk.offsetWidth);
-        const keyW = 'ftPmH_' + w;
+        const keyW = 'ftPmH2_' + w;
         let maxH = parseFloat((win.sessionStorage && win.sessionStorage.getItem(keyW)) || '0');
         blk.querySelectorAll('.pm-card').forEach(function(c) {
             const prev = c.style.minHeight;
             c.style.minHeight = '0px';
-            maxH = Math.max(maxH, c.offsetHeight);
+            let h = c.offsetHeight;
+            const det = c.querySelector('.pm-det[open]');
+            if (det) { const sm = det.querySelector('summary'); h -= det.offsetHeight - (sm ? sm.offsetHeight : 0) - 8; }
+            maxH = Math.max(maxH, h);
             c.style.minHeight = prev;
         });
         if (maxH > 0) {
@@ -2919,7 +2969,7 @@ _UX_CORE_JS = r"""
     const isRtl = function() { const a = doc.querySelector('.stApp'); return !!a && win.getComputedStyle(a).direction === 'rtl'; };
     win.__ftIsRtl = isRtl;
     // 4. Swipe left anywhere to open the side menu; swipe right to close it (the drawer follows the finger).
-    // In Hebrew (right-to-left) everything is mirrored: the menu sits on the left and next is to the left.
+    // In Hebrew (right-to-left) the month / trip cards are mirrored (next is to the left); the menu stays on the right.
     if (!win.__ftSwipeBound2) {
         win.__ftSwipeBound2 = true;
         win.__ftSwipeBound = true;
@@ -2973,7 +3023,7 @@ _UX_CORE_JS = r"""
             }
             if (!sw.ok || !sw.drawer || e.touches.length !== 1) return;
             const dx = e.touches[0].clientX - sw.x, dy = e.touches[0].clientY - sw.y;
-            const closing = isRtl() ? dx < -8 : dx > 8;
+            const closing = dx > 8;      // the menu is on the right in both languages
             if (closing && Math.abs(dx) > Math.abs(dy)) {
                 sw.drawer.dataset.ftSwipe = '1';
                 sw.drawer.style.setProperty('transition', 'none', 'important');
@@ -3004,9 +3054,9 @@ _UX_CORE_JS = r"""
             const horiz = Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.4 && (Date.now() - sw.t) < 900;
             if (drawer) {
                 drawer.style.removeProperty('transition');
-                if (horiz && (dx > 0) !== isRtl()) {
+                if (horiz && dx > 0) {
                     drawer.dataset.ftSwipe = '1';
-                    drawer.style.setProperty('transform', 'translateX(' + (isRtl() ? '-110%' : '110%') + ')', 'important');
+                    drawer.style.setProperty('transform', 'translateX(110%)', 'important');
                     if (!clickKey('menu_close_btn')) clickKey('menu_backdrop_btn');
                 } else {
                     drawer.style.removeProperty('transform');
@@ -3020,7 +3070,7 @@ _UX_CORE_JS = r"""
                     zoneEl.style.setProperty('transition', 'transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)', 'important');
                     zoneEl.style.removeProperty('transform');
                 }
-            } else if (horiz && (dx < 0) !== isRtl()) {
+            } else if (horiz && dx < 0 && !zone) {
                 clickKey('menu_btn');
             }
         };
@@ -3105,9 +3155,10 @@ _UX_CORE_JS = r"""
             const mk = zoneMarkerFor(key);
             const blk = zoneBlock(mk);
             if (!blk) return;
-            let dir = mk.getAttribute('data-next') === key ? -1 : 1;   // next: the strip moves left
+            const isNext = mk.getAttribute('data-next') === key;
+            let dir = isNext ? -1 : 1;                                  // next: the strip moves left
             if (win.__ftIsRtl && win.__ftIsRtl()) dir = -dir;          // Hebrew: next comes in from the left
-            const peek = blk.querySelector(dir < 0 ? '.ft-peek-next' : '.ft-peek-prev');
+            const peek = blk.querySelector(isNext ? '.ft-peek-next' : '.ft-peek-prev');
             if (!peek) return;
             const sl = { key: key, target: peek.getAttribute('data-target'), t: Date.now(), blk: blk, moveMs: 250, dist: dir * (blk.offsetWidth + 16) };
             win.__ftSlide = sl;
@@ -3472,7 +3523,9 @@ def marker(*classes):
 
 def _supports_selectbox_filter_mode():
     try:
-        return "filter_mode" in inspect.signature(st.selectbox).parameters
+        from streamlit.delta_generator import DeltaGenerator as _DG
+        f = getattr(_DG.selectbox, "__wrapped__", _DG.selectbox)      # the real one, not the translating wrapper
+        return "filter_mode" in inspect.signature(f).parameters
     except Exception:
         return False
 
@@ -8636,8 +8689,7 @@ def render_month_prediction():
             p_, n_ = (months[i - 1] if i > 0 else None), (months[i + 1] if i + 1 < len(months) else None)
             body = _current_month_card_html(pi, p_) if ym == cur_ym else _past_month_card_html(pi, ym, p_, n_)
             hint = "now · swipe for past months" if ym == cur_ym else "swipe or tap ‹ ›"
-            return (f'<div class="pm-nav ft-peek-nav"><b>{pd.Timestamp(f"{ym}-01"):%B %Y}</b><span>{hint}</span></div>' + body
-                    + '<div class="ft-peek-exp"><span class="ft-peek-chev">›</span>Month by category</div>')
+            return f'<div class="pm-nav ft-peek-nav"><b>{pd.Timestamp(f"{ym}-01"):%B %Y}</b><span>{hint}</span></div>' + body
         _swipe_peeks(_pm_peek(prev_ym), _pm_peek(next_ym), prev_ym, next_ym)
         n1, n2, n3 = st.columns([0.55, 3, 0.55], vertical_alignment="center")
         with n1:
@@ -8689,20 +8741,23 @@ def _past_month_card_html(pi, ym, prev_ym, next_ym):
             <div class="pm-cell"><div class="pm-lbl">Month-end bank</div><div class="pm-val">₪{a['bank_end']:,.0f}</div>{deltas('bank_end', True)}</div>
           </div>
           <div class="pm-note">{esc(note)}</div>
+          {_past_month_cats_html(a, pa, na, prev_ym, next_ym)}
         </div>""")
 
 
-def _render_past_month_card(pi, ym, prev_ym, next_ym):
-    st.markdown(_past_month_card_html(pi, ym, prev_ym, next_ym), unsafe_allow_html=True)
-    cur_ym = TODAY.strftime("%Y-%m")
-    a = _month_actuals(pi, ym)
-    pa = _month_actuals(pi, prev_ym) if prev_ym else None
-    na = _month_actuals(pi, next_ym) if (next_ym and next_ym != cur_ym) else None
-    mname = pd.Timestamp(f"{ym}-01").strftime("%B")
+def _pm_cats_details(rows):
+    """'Month by category' as a fold-out at the bottom of the month card (plain HTML: opens without the server)."""
+    if not rows:
+        return ""
+    return ('<details class="pm-det"><summary><span class="pm-det-chev">›</span>Month by category</summary>'
+            '<div class="pm-cats">' + "".join(rows) + "</div></details>")
+
+
+def _past_month_cats_html(a, pa, na, prev_ym, next_ym):
     cats = a["cats"][a["cats"] >= 1].sort_values(ascending=False)
     if cats.empty:
-        return
-    with st.expander("Month by category"):
+        return ""
+    if True:
         top = float(cats.iloc[0])
         rows = []
         for c, v in list(cats.items())[:12]:
@@ -8720,7 +8775,11 @@ def _render_past_month_card(pi, ym, prev_ym, next_ym):
         if len(cats) > 12:
             rest = cats.iloc[12:]
             rows.append(f'<div class="pm-note">+{len(rest)} more: ₪{float(rest.sum()):,.0f}</div>')
-        st.markdown('<div class="pm-cats">' + "".join(rows) + "</div>", unsafe_allow_html=True)
+        return _pm_cats_details(rows)
+
+
+def _render_past_month_card(pi, ym, prev_ym, next_ym):
+    st.markdown(_past_month_card_html(pi, ym, prev_ym, next_ym), unsafe_allow_html=True)
 
 
 def _current_month_card_html(pi, prev_ym):
@@ -8771,19 +8830,13 @@ def _current_month_card_html(pi, prev_ym):
           </div>
           <div class="ft-bar-bg" style="margin-top:8px;"><div class="ft-bar" style="width:{pct:.1f}%;background:#ef4444;"></div></div>
           <div class="pm-note">{note}</div>
+          {_current_month_cats_html(pr, pa, prev_ym)}
         </div>""")
 
 
-def _render_current_month_card(pi, prev_ym):
-    html_card = _current_month_card_html(pi, prev_ym)
-    if not html_card:
-        return
-    st.markdown(html_card, unsafe_allow_html=True)
-    pr = _memo("predict_month", (pi["sig"], TODAY), lambda: predict_current_month(pi, TODAY))
-    mname = pd.Timestamp(f"{pr['cur_ym']}-01").strftime("%B")
-    pa = _month_actuals(pi, prev_ym) if prev_ym else None
+def _current_month_cats_html(pr, pa, prev_ym):
     if pr["cats"]:
-        with st.expander("Month by category"):
+        if True:
             rows = []
             for r in pr["cats"][:12]:
                 icon, col = get_cat_icon_color(r["cat"])
@@ -8798,7 +8851,14 @@ def _render_current_month_card(pi, prev_ym):
             if len(pr["cats"]) > 12:
                 rest = pr["cats"][12:]
                 rows.append(f'<div class="pm-note">+{len(rest)} more: ₪{sum(r["so_far"] for r in rest):,.0f} → ₪{sum(r["pred"] for r in rest):,.0f}</div>')
-            st.markdown('<div class="pm-cats">' + "".join(rows) + "</div>", unsafe_allow_html=True)
+            return _pm_cats_details(rows)
+    return ""
+
+
+def _render_current_month_card(pi, prev_ym):
+    html_card = _current_month_card_html(pi, prev_ym)
+    if html_card:
+        st.markdown(html_card, unsafe_allow_html=True)
 
 
 # ==============================================================================
@@ -10162,7 +10222,8 @@ elif active_tab == "Goals":
                     elif r["met"]:
                         tips_html = '<div class="goal-tips" style="background:rgba(16,185,129,0.10);border-color:rgba(16,185,129,0.4);">This goal is funded on time. No changes needed.</div>'
                 # Every card opens on tap; the open card shows its tips and, at its bottom, priority / edit / delete
-                tap_hint = "" if is_open else '<div class="goal-meta goal-hint">Tap for details ▾</div>'
+                # The hint row stays in the open card too, so the card closes straight to its final height
+                tap_hint = '<div class="goal-meta goal-hint">' + ("Tap to close ▴" if is_open else "Tap for details ▾") + "</div>"
 
                 goal_box = st.container()
                 goal_box.markdown(
