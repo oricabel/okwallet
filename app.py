@@ -30,8 +30,8 @@ import streamlit.components.v1 as components
 # ==============================================================================
 # 0. VERSION
 # ==============================================================================
-APP_VERSION = "46.0"
-APP_BUILD_DATE = "2026-12-05"
+APP_VERSION = "47.0"
+APP_BUILD_DATE = "2026-12-07"
 
 # Web3Forms access key for "Add a suggestion" (web3forms.com). It can only send mail to the
 # address it was created for, so it is safe in the public phone app. Empty = not connected yet.
@@ -39,6 +39,10 @@ WEB3FORMS_KEY = "81bccb79-37cc-4d2d-9a38-172a73d60904"
 
 # Short update history for the "What's new" pop-up (newest first). Full details: CHANGELOG.md.
 WHATS_NEW = [
+    ("47.0", "2026-12-07", [
+        "Hebrew: switch the whole app to Hebrew (right to left) from the menu.",
+        "The language choice is remembered, and your data stays as it is.",
+    ]),
     ("46.0", "2026-12-07", [
         "New Categories window in the menu: see all your categories, add new ones, or erase one and choose where its transactions go.",
         "Add Transaction has the same currencies and exchange rates as Edit. The edit window starts fresh every time it opens.",
@@ -128,6 +132,1167 @@ st.set_page_config(
     layout="centered",
     initial_sidebar_state="collapsed",
 )
+
+# ==============================================================================
+# 1b. LANGUAGE (English / Hebrew)
+# Every label, button, text block, message and chart passes through tr() on its way to the screen.
+# In Hebrew, each text piece is looked up in HE (exact text) or HE_RULES (patterns with numbers and names);
+# the app's own values (categories, settings, keys) stay in English underneath.
+# ==============================================================================
+HE = {}          # English text -> Hebrew (filled in section 1c at the end of this block)
+HE_RULES = []    # (compiled full-match pattern, replacement string or function)
+_I18N_CACHE = {}
+_I18N_LATIN = re.compile(r"[A-Za-z]")
+_I18N_TAGS = re.compile(r"(<style.*?</style>|<script.*?</script>|<!--.*?-->|<[^>]+>)", re.S | re.I)
+_I18N_LOG = os.environ.get("FINTRACK_I18N_LOG", "")
+
+
+def ui_lang():
+    try:
+        return "he" if st.session_state.get("lang") == "he" else "en"
+    except Exception:
+        return "en"
+
+
+def is_he():
+    return ui_lang() == "he"
+
+
+def _bl():
+    """The side a card's colour stripe sits on: the reading start (left in English, right in Hebrew)."""
+    return "border-right" if is_he() else "border-left"
+
+
+_I18N_QUIET = [0]   # > 0 while a pattern rule is only trying out a match
+
+
+def _i18n_miss(text):
+    if _I18N_LOG and not _I18N_QUIET[0]:
+        try:
+            with open(_I18N_LOG, "a", encoding="utf-8") as fp:
+                fp.write(json.dumps(text, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+
+
+def _tr_core(core, log=True):
+    """Hebrew for one stripped text piece (exact text or a pattern rule), or None."""
+    hit = _I18N_CACHE.get(core)
+    if hit is not None:
+        return hit
+    hit = HE.get(core)
+    if hit is None:
+        for rx, rp in HE_RULES:
+            m = rx.fullmatch(core)
+            if m:
+                try:
+                    hit = rp(m) if callable(rp) else m.expand(rp)
+                except Exception:
+                    hit = None
+                if hit is not None:
+                    break
+    if hit is not None:
+        _I18N_CACHE[core] = hit
+    elif log:
+        _i18n_miss(core)
+    return hit
+
+
+_I18N_PLOTLY = re.compile(r"%\{[^}]*\}|(?<=\d)k\b")   # chart placeholders and ₪1.2k are not words
+# Ways to cut a longer text into pieces that are translated one by one (tried in this order).
+_I18N_SPLITS = [
+    re.compile(r"(\n)"),
+    re.compile(r"(?<=[.!?])(\s+)(?=[A-Z(\"'*])"),
+    re.compile(r"(\s+[·•]\s+|\s+—\s+|\s+→\s+)"),
+]
+_I18N_EDGE = re.compile(r"([^\w(\"'*₪~≈+\-]*)(.*?)([\s:▴▾↑↓]*)", re.S)
+_I18N_LABEL = re.compile(r"([A-Za-z][^:<>]{0,60}?):(\s+)(.*)", re.S)
+
+
+def _tr_piece(core, depth=0):
+    """Hebrew for one stripped piece. Falls back to splitting it into sentences / parts, a symbol prefix
+    (·, •, ▸, emoji, #####) and 'Label: value'. Returns None when nothing in it could be translated."""
+    if not _I18N_LATIN.search(_I18N_PLOTLY.sub("", core)):
+        return core
+    if "&" in core and ";" in core:
+        un = html_lib.unescape(core)
+        if un != core:
+            h = _tr_piece(un, depth + 1)
+            return None if h is None else html_lib.escape(h, quote=False)
+    hit = _tr_core(core, log=False)
+    if hit is None and core[-1:] in ".!?" and len(core) > 2:
+        h = _tr_core(core[:-1], log=False)          # a sentence that ends with a full stop
+        hit = None if h is None else h + core[-1]
+    if hit is not None:
+        return hit
+    if depth > 8:
+        _i18n_miss(core)
+        return None
+    m = _I18N_EDGE.fullmatch(core)
+    if m and (m.group(1) or m.group(3)) and m.group(2):
+        _I18N_QUIET[0] += 1
+        try:
+            h = _tr_piece(m.group(2), depth + 1)
+        finally:
+            _I18N_QUIET[0] -= 1
+        if h is not None:
+            res = m.group(1) + h + m.group(3)
+            _I18N_CACHE[core] = res
+            return res
+    for rx in _I18N_SPLITS:
+        parts = rx.split(core)
+        if len(parts) > 1:
+            out, any_hit = [], False
+            for i, p in enumerate(parts):
+                if i % 2 or not p.strip():
+                    out.append(p)
+                    continue
+                h = _tr_piece(p.strip(), depth + 1)
+                any_hit = any_hit or (h is not None and h != p.strip())
+                out.append(p if h is None else p.replace(p.strip(), h))
+            res = "".join(out)
+            if any_hit:
+                _I18N_CACHE[core] = res
+                return res
+            return None
+    if ", " in core:
+        # a list of names: "Dining, Health, Paycheck"
+        hs = [_tr_core(x, log=False) for x in core.split(", ")]
+        if all(h is not None for h in hs):
+            res = ", ".join(hs)
+            _I18N_CACHE[core] = res
+            return res
+    m = _I18N_LABEL.fullmatch(core)
+    if m:
+        lab = _tr_core(m.group(1), log=False)
+        rest = _tr_piece(m.group(3), depth + 1) if m.group(3) else ""
+        if lab is not None or (rest and rest != m.group(3)):
+            res = (lab or m.group(1)) + ":" + m.group(2) + (m.group(3) if rest is None else rest)
+            _I18N_CACHE[core] = res
+            return res
+    _i18n_miss(core)
+    return None
+
+
+# Amounts such as -₪18 or +₪2,661 are kept in one piece, left to right, inside Hebrew text.
+_I18N_AMOUNT = re.compile(r"(?<![\w\u2066])([+\-−±~≈]?₪\d[\d,.]*k?|[+\-−±]\d[\d,.]*%?)")
+
+
+def _he_nums(text):
+    if "₪" in text or "-" in text or "+" in text or "±" in text:
+        # isolate (U+2066 \u2026 U+2069); a word joiner keeps a sign on the same line as the \u20aa
+        return _I18N_AMOUNT.sub(lambda m: "\u2066" + re.sub(r"^([+\-\u2212\u00b1~\u2248])\u20aa", "\\1\u2060\u20aa", m.group(1)) + "\u2069", text)
+    return text
+
+
+def _tr_text(seg):
+    core = seg.strip()
+    if not core or not _I18N_LATIN.search(core):
+        return _he_nums(seg.replace("→", "←"))      # "01/09 → 30/09": the range reads right to left
+    hit = _tr_piece(core)
+    if hit is None or hit == core:
+        return _he_nums(seg)
+    if not _I18N_LATIN.search(hit):
+        hit = re.sub(r"(?<=\S) → (?=\S)", " ← ", hit)      # a range between two values, not a leading arrow
+    lead, trail = seg[:len(seg) - len(seg.lstrip())], seg[len(seg.rstrip()):]
+    return lead + _he_nums(hit) + trail
+
+
+def _he_rule(en, he):
+    """('Page {p} / {n}', 'עמוד {p} מתוך {n}') -> a full-match pattern rule. {x} matches any text, which must
+    translate too (or the rule does not apply); {x~} any text kept as it is when it is a name (merchant, trip,
+    goal); {x#} only a number (digits, commas, dots, ₪, %, signs)."""
+    rx, names, free = "", [], set()
+    for lit, field in re.findall(r"([^{]*)(\{[^}]*\})?", en):
+        rx += re.escape(lit)
+        if field:
+            nm = field[1:-1]
+            if nm.endswith("~"):
+                nm = nm[:-1]
+                free.add(nm)
+                rx += rf"(?P<{nm}>.+?)"
+            elif nm.endswith("#"):
+                nm = nm[:-1]
+                rx += rf"(?P<{nm}>[-+~≈±▲▼]?₪?[\d.,]+[k%]?)"
+            else:
+                rx += rf"(?P<{nm}>.+?)"
+            names.append(nm)
+    he_t = he.replace("#}", "}").replace("~}", "}")
+
+    def rep(m):
+        vals = {}
+        for k, v in m.groupdict().items():
+            if _I18N_LATIN.search(v):
+                _I18N_QUIET[0] += 1
+                try:
+                    h = _tr_piece(v.strip(), 5)
+                finally:
+                    _I18N_QUIET[0] -= 1
+                if h is None and k not in free:
+                    return None
+                v = v if h is None else h
+            vals[k] = v
+        return he_t.format(**vals)
+    HE_RULES.append((re.compile(rx, re.S), rep))
+
+
+def tr(s, force=False):
+    """Translates text (plain, markdown or HTML) into the current language (force: into Hebrew)."""
+    if not isinstance(s, str) or not s or not (force or is_he()):
+        return s
+    if "<" in s and ">" in s:
+        parts = _I18N_TAGS.split(s)
+        out = "".join(p if i % 2 else _tr_text(p) for i, p in enumerate(parts))
+    else:
+        out = _tr_text(s)
+    return out.replace("▸", "◂")      # a closed item points the reading way
+
+
+def L(template, **kw):
+    """A sentence with values in it: L("Paid on the {day} of the month", day="2nd"). The whole sentence is translated
+    (word order differs in Hebrew), then the values are filled in (values are translated too when they are text)."""
+    if is_he():
+        t = HE.get(template)
+        if t is None:
+            _i18n_miss("{T} " + template)
+            t = template
+        kw = {k: (tr(v) if isinstance(v, str) else v) for k, v in kw.items()}
+    else:
+        t = template
+    try:
+        return t.format(**kw)
+    except Exception:
+        return template.format(**kw)
+
+
+def _tr_fig(fig):
+    """Chart texts: series names, hover texts, category labels, annotations."""
+    if not is_he():
+        return fig
+    try:
+        for t in fig.data:
+            if getattr(t, "name", None):
+                t.name = tr(t.name)
+            if getattr(t, "hovertemplate", None):
+                t.hovertemplate = tr(t.hovertemplate)
+            for attr in ("x", "y", "labels", "text"):
+                v = getattr(t, attr, None)
+                if v is not None and len(v) and all(isinstance(x, str) for x in v):
+                    setattr(t, attr, [tr(x) if _I18N_LATIN.search(x) else x for x in v])
+        for a in (fig.layout.annotations or []):
+            if a.text:
+                a.text = tr(a.text)
+    except Exception:
+        pass
+    return fig
+
+
+def _i18n_patch_streamlit():
+    """Wraps Streamlit's text-taking functions once per process so they translate what they show."""
+    if getattr(st, "_ft_i18n", False):
+        return
+    from streamlit.delta_generator import DeltaGenerator as _DG
+
+    TEXT_KW = ("label", "body", "text", "help", "placeholder", "title")
+
+    def _fix(name, args, kwargs, first):
+        tr = st._ft_tr            # the current run's translator (the script re-runs; this patch stays)
+        is_he = st._ft_is_he
+        _tr_fig = st._ft_tr_fig
+        args = list(args)
+        if len(args) > first and isinstance(args[first], str):
+            args[first] = tr(args[first])
+        for k in TEXT_KW:
+            if isinstance(kwargs.get(k), str):
+                kwargs[k] = tr(kwargs[k])
+        if name in ("selectbox", "radio", "select_slider", "multiselect", "pills", "segmented_control") and is_he():
+            ff = kwargs.get("format_func", str)
+            kwargs["format_func"] = lambda v, _ff=ff, _t=tr: _t(_ff(v), True)   # Hebrew fixed now: Streamlit may call it later
+            if isinstance(kwargs.get("captions"), (list, tuple)):
+                kwargs["captions"] = [tr(c) for c in kwargs["captions"]]
+        if name == "plotly_chart":
+            fig = args[first] if len(args) > first else kwargs.get("figure_or_data")
+            _tr_fig(fig)
+        if name == "dataframe":
+            df = args[first] if len(args) > first else kwargs.get("data")
+            if isinstance(df, pd.DataFrame) and is_he():
+                df = df.rename(columns=lambda c: tr(str(c)))
+                if len(args) > first:
+                    args[first] = df
+                else:
+                    kwargs["data"] = df
+        return args, kwargs
+
+    names = ("markdown", "caption", "info", "success", "warning", "error", "toast", "text", "button", "download_button",
+             "text_input", "number_input", "date_input", "text_area", "checkbox", "toggle", "slider", "select_slider",
+             "selectbox", "radio", "multiselect", "file_uploader", "expander", "plotly_chart", "dataframe", "spinner")
+    for nm in names:
+        f_cls = getattr(_DG, nm, None)
+        if f_cls is not None:
+            def w_cls(self, *a, __f=f_cls, __n=nm, **k):
+                a, k = _fix(__n, a, k, 0)
+                return __f(self, *a, **k)
+            setattr(_DG, nm, w_cls)
+        f_mod = getattr(st, nm, None)
+        if f_mod is not None and nm != "spinner":
+            def w_mod(*a, __f=f_mod, __n=nm, **k):
+                a, k = _fix(__n, a, k, 0)
+                return __f(*a, **k)
+            setattr(st, nm, w_mod)
+    _sp = st.spinner
+
+    def w_spin(text="In progress...", *a, **k):
+        return _sp(st._ft_tr(text), *a, **k)
+    st.spinner = w_spin
+    _dlg = st.dialog
+
+    def w_dialog(title, *a, **k):
+        return _dlg(st._ft_tr(title), *a, **k)
+    st.dialog = w_dialog
+    st._ft_i18n = True
+
+
+
+# ==============================================================================
+# 1c. HEBREW TEXT
+# Exact texts first (HE), then patterns with numbers and names (_he_rule: {x} = any text, {x#} = a number).
+# Longer texts are also split into sentences and "·"-separated parts, which are looked up one by one.
+# ==============================================================================
+_HE_MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"]
+_HE_MONTHS_SHORT = ["ינו׳", "פבר׳", "מרץ", "אפר׳", "מאי", "יוני", "יולי", "אוג׳", "ספט׳", "אוק׳", "נוב׳", "דצמ׳"]
+for _i, _m in enumerate(_HE_MONTHS):
+    HE[calendar.month_name[_i + 1]] = _m
+    HE[calendar.month_abbr[_i + 1]] = _HE_MONTHS_SHORT[_i]
+
+HE.update({
+    # ---- tabs, header, menu
+    "Home": "בית",
+    "Activity": "תנועות",
+    "Wealth": "הון",
+    "Trips": "טיולים",
+    "Analytics": "ניתוח",
+    "Goals": "יעדים",
+    "Budgets": "תקציבים",
+    "Recurring": "חיובים קבועים",
+    "Menu": "תפריט",
+    "Close menu": "סגירת התפריט",
+    "Settings": "הגדרות",
+    "English": "English",
+    "🌐 English": "🌐 English",
+    "Bank balance": "יתרה בבנק",
+    "Import statements": "ייבוא דוחות",
+    "Data sources": "מקורות נתונים",
+    "Categories": "קטגוריות",
+    "GitHub sync": "סנכרון GitHub",
+    "Backup & restore": "גיבוי ושחזור",
+    "What's new": "מה חדש",
+    "Add a suggestion": "הצעה לשיפור",
+    "Latest": "אחרון",
+
+    # ---- categories (full and short names)
+    "Dining & Entertainment": "מסעדות ובילויים",
+    "Dining": "מסעדות",
+    "Groceries & Household Food": "סופר ומזון לבית",
+    "Groceries": "סופר",
+    "Retail, Clothing & Home": "קניות, ביגוד ובית",
+    "Retail": "קניות",
+    "Housing & Utilities": "דיור וחשבונות",
+    "Housing": "דיור",
+    "Health, Hygiene & Beauty": "בריאות, היגיינה וטיפוח",
+    "Health": "בריאות",
+    "Travel, Transport & Aviation": "נסיעות, תחבורה ותעופה",
+    "Travel": "נסיעות",
+    "Education & Academics": "חינוך ולימודים",
+    "Education": "לימודים",
+    "IDF Canteens (Kaveret)": "קנטינות צה״ל (כוורת)",
+    "Hever Services & Vouchers": "שירותי חבר ושוברים",
+    "Hever Services": "שירותי חבר",
+    "Foreign & Online Shopping": "קניות בחו״ל ואונליין",
+    "Foreign": "חו״ל ואונליין",
+    "Financial Transfers & Banking": "העברות ובנקאות",
+    "Financial Transfers": "העברות ובנקאות",
+    "Peer-to-Peer Transfers": "העברות לאנשים",
+    "Savings & Investments": "חיסכון והשקעות",
+    "Savings": "חיסכון",
+    "Paycheck": "משכורת",
+    "Other Income": "הכנסה אחרת",
+    "Refunds & Reimbursements": "החזרים וזיכויים",
+    "Refunds": "החזרים",
+    "Other": "אחר",
+    "Hever Item": "פריט חבר",
+    "Manual Entry": "הזנה ידנית",
+    "Income / Deposit": "הכנסה / הפקדה",
+    "Bank Check / Wire / Tax": "צ׳ק / העברה / מס",
+    "Deposit / Credit": "הפקדה / זיכוי",
+
+    # ---- savings types
+    "Emergency Fund": "קרן חירום",
+    "Long-Term Investment (Stocks / ETFs)": "השקעה לטווח ארוך (מניות / קרנות סל)",
+    "Pension & Provident (קופת גמל / השתלמות)": "פנסיה וגמל (קופת גמל / השתלמות)",
+    "Short-Term Bank Deposit (פקדון)": "פיקדון בנקאי לטווח קצר",
+    "Real Estate / Down Payment": "נדל״ן / הון עצמי לדירה",
+    "General Savings": "חיסכון כללי",
+
+    # ---- priorities, status
+    "High": "גבוהה",
+    "Medium": "בינונית",
+    "Low": "נמוכה",
+    "High priority": "עדיפות גבוהה",
+    "Medium priority": "עדיפות בינונית",
+    "Low priority": "עדיפות נמוכה",
+    "On track": "בדרך ליעד",
+    "At risk": "בסיכון",
+    "Not met": "לא יושג",
+    "Not met by due date": "לא יושג עד המועד",
+    "even at the low end of the error bars": "גם בקצה הנמוך של טווח השגיאה",
+    "at risk if cash flow lands low": "בסיכון אם תזרים המזומנים יהיה נמוך",
+    "met only if cash flow lands high": "יושג רק אם תזרים המזומנים יהיה גבוה",
+    "due today": "היום",
+    "Final": "סופי",
+
+    # ---- common words / buttons
+    "Add": "הוספה",
+    "Save": "שמירה",
+    "Saved": "נחסך",
+    "Cancel": "ביטול",
+    "Delete": "מחיקה",
+    "Edit": "עריכה",
+    "Previous: {name}": "הקודם: {name}",
+    "Next: {name}": "הבא: {name}",
+    "Remove": "הסרה",
+    "Erase": "מחיקה",
+    "Clear": "ניקוי",
+    "Search": "חיפוש",
+    "Send": "שליחה",
+    "Dismiss": "סגירה",
+    "Yes, Delete": "כן, למחוק",
+    "Yes, Delete Trip": "כן, למחוק את הטיול",
+    "Yes, Delete Goal": "כן, למחוק את היעד",
+    "Apply & Save": "החלה ושמירה",
+    "Keep Current": "ללא שינוי",
+    "Clear Selection": "ניקוי הבחירה",
+    "Show all": "הצגת הכול",
+    "Show as": "הצגה לפי",
+    "Chart type": "סוג תרשים",
+    "Columns": "עמודות",
+    "Continuous": "רציף",
+    "Pie": "עוגה",
+    "Name": "שם",
+    "Date": "תאריך",
+    "Amount": "סכום",
+    "Amount (₪)": "סכום (₪)",
+    "Description": "תיאור",
+    "Category": "קטגוריה",
+    "Currency": "מטבע",
+    "Type": "סוג",
+    "Trip": "טיול",
+    "trip": "טיול",
+    "Account": "חשבון",
+    "Month": "חודש",
+    "Day": "יום",
+    "Days": "ימים",
+    "Page": "עמוד",
+    "Start": "התחלה",
+    "End": "סיום",
+    "Notes": "הערות",
+    "Status": "מצב",
+    "Error": "שגיאה",
+    "Total": "סה״כ",
+    "Count": "מספר",
+    "Pct": "אחוז",
+    "Net": "נטו",
+    "Spent": "הוצאה",
+    "Income": "הכנסות",
+    "Incomes": "הכנסות",
+    "Expense": "הוצאה",
+    "Expenses": "הוצאות",
+    "None": "ללא",
+    "`None`": "ללא",
+    "File": "קובץ",
+    "Ready": "מוכן",
+    "Hever": "חבר",
+    "Target": "יעד",
+    "Buffer": "עודף",
+    "Gap": "חוסר",
+    "Buffer / Gap": "עודף / חוסר",
+    "Timeline": "ציר זמן",
+    "Priority": "עדיפות",
+    "Credit card": "כרטיס אשראי",
+    "Credit card (guessed)": "כרטיס אשראי (משוער)",
+    "Account (guessed)": "חשבון (משוער)",
+    "planned": "מתוכנן",
+    "months": "חודשים",
+    "active": "פעילים",
+    "charges": "חיובים",
+    "selected": "נבחרו",
+    "budgets": "תקציבים",
+    "over": "חריגה",
+    "over budget": "חריגה מהתקציב",
+    "Close to budget": "קרוב לתקציב",
+    "Ended": "הסתיימו",
+    "Per year": "לשנה",
+    "/ mo": "/ חודש",
+    "(steady)": "(יציב)",
+    "certainty": "ודאות",
+    "Low certainty": "ודאות נמוכה",
+    "Medium certainty": "ודאות בינונית",
+    "High certainty": "ודאות גבוהה",
+    "i": "i",
+
+    # ---- Home
+    "This month": "החודש",
+    "Month by month": "חודש אחר חודש",
+    "Month by category": "החודש לפי קטגוריה",
+    "now · swipe for past months": "עכשיו · החליקו לחודשים קודמים",
+    "swipe or tap ‹ ›": "החליקו או הקישו ‹ ›",
+    "No data yet": "אין עדיין נתונים",
+    "Based on data through": "מבוסס על נתונים עד",
+    "Month-end bank": "בנק בסוף החודש",
+    "Arrows compare it with the month before and the month after.": "החיצים משווים לחודש הקודם ולחודש הבא.",
+    "Arrows compare it with the month before.": "החיצים משווים לחודש הקודם.",
+    "Arrows compare it with the month after.": "החיצים משווים לחודש הבא.",
+    "Counted with your prediction settings.": "מחושב לפי הגדרות התחזית שלך.",
+    "Initial baseline:": "יתרת פתיחה:",
+    "Period flow:": "תזרים בתקופה:",
+    "In the bank today:": "בבנק היום:",
+    "Card bills to pay:": "חיובי כרטיס לתשלום:",
+    "Liquid cash is shown for All Accounts": "המזומן הפנוי מוצג עבור כל החשבונות",
+    "Cash Flow Trend": "מגמת תזרים המזומנים",
+    "Cash Flow Month Range": "טווח החודשים של התזרים",
+    "Hold the slider to see the full timeline": "החזיקו את המחוון כדי לראות את כל ציר הזמן",
+    "Hold the slider to see the full timeline • * = projected": "החזיקו את המחוון כדי לראות את כל ציר הזמן • * = תחזית",
+    "Categories by Month": "קטגוריות לפי חודש",
+    "Spending by Category": "הוצאות לפי קטגוריה",
+    "Tap a category to expand, then tap any transaction to jump to it in Activity.": "הקישו על קטגוריה כדי לפתוח אותה, ואז על עסקה כדי לעבור אליה בתנועות.",
+    "Total Spend": "סך ההוצאות",
+    "No expenses in this period.": "אין הוצאות בתקופה הזו.",
+    "Time Interval": "טווח זמן",
+    "Custom Range": "טווח מותאם",
+    "Last 12 Months": "12 החודשים האחרונים",
+    "Last 6 Months": "6 החודשים האחרונים",
+    "Last 3 Months": "3 החודשים האחרונים",
+    "All Time": "כל הזמן",
+    "All Accounts": "כל החשבונות",
+    "All Categories": "כל הקטגוריות",
+    "All Activity": "כל התנועות",
+    "NET LIQUID CASH": "מזומן פנוי נטו",
+    "NET FLOW": "תזרים נטו",
+    "Exp Trend": "מגמת הוצאות",
+    "Inc Trend": "מגמת הכנסות",
+    "Proj. Exp": "תחזית הוצאות",
+    "Proj. Inc": "תחזית הכנסות",
+    "Proj. Sav": "תחזית חיסכון",
+    "Spent: ₪%{y:,.0f}": "הוצאה: ₪%{y:,.0f}",
+    "Saved: ₪%{y:,.0f}": "נחסך: ₪%{y:,.0f}",
+    "Income: ₪%{y:,.0f}": "הכנסות: ₪%{y:,.0f}",
+    "Exp Trend: ₪%{y:,.0f}": "מגמת הוצאות: ₪%{y:,.0f}",
+    "Inc Trend: ₪%{y:,.0f}": "מגמת הכנסות: ₪%{y:,.0f}",
+    "Proj. Spent: ₪%{y:,.0f} ± ₪%{customdata:,.0f}": "תחזית הוצאות: ₪%{y:,.0f} ± ₪%{customdata:,.0f}",
+    "Proj. Income: ₪%{y:,.0f} ± ₪%{customdata:,.0f}": "תחזית הכנסות: ₪%{y:,.0f} ± ₪%{customdata:,.0f}",
+    "Proj. Savings: ₪%{y:,.0f}": "תחזית חיסכון: ₪%{y:,.0f}",
+    "Total Portfolio: ₪%{y:,.0f}": "סך התיק: ₪%{y:,.0f}",
+
+    # ---- Activity
+    "Search merchant, category, trip...": "חיפוש בית עסק, קטגוריה, טיול...",
+    "Show Expenses": "הצגת הוצאות",
+    "Show Income": "הצגת הכנסות",
+    "Show Savings": "הצגת חיסכון",
+    "Trips Only": "טיולים בלבד",
+    "Edit This Transaction": "עריכת העסקה",
+    "Edit selected transactions": "עריכת העסקאות שנבחרו",
+    "Edit Selected Transactions": "עריכת העסקאות שנבחרו",
+    "No transactions match these filters.": "אין עסקאות שמתאימות לסינון.",
+    "No transactions found for this period.": "לא נמצאו עסקאות בתקופה הזו.",
+    "No transactions": "אין עסקאות",
+    "No transactions yet.": "אין עדיין עסקאות.",
+    "Add Transaction": "הוספת עסקה",
+    "☐ None": "☐ ללא",
+    "☑ Page": "☑ העמוד",
+    "Or new category:": "או קטגוריה חדשה:",
+    "Or new Trip:": "או טיול חדש:",
+    "None (Remove Trip)": "ללא (הסרת הטיול)",
+    "Route to Savings Account (Exclude from expenses)": "העברה לחשבון חיסכון (לא נספר בהוצאות)",
+    "Route Reimbursement / Income to Savings Account": "העברת ההחזר / ההכנסה לחשבון חיסכון",
+    "Savings Type:": "סוג חיסכון:",
+    "Or new Savings Type:": "או סוג חיסכון חדש:",
+    "Target Institution:": "גוף מנהל:",
+    "this merchant": "בית העסק הזה",
+    "New custom category (optional):": "קטגוריה חדשה (לא חובה):",
+    "Please enter a description.": "נא להזין תיאור.",
+    "Please enter an amount greater than 0.": "נא להזין סכום גדול מ-0.",
+    "Delete Transaction": "מחיקת עסקה",
+    "Delete this transaction?": "למחוק את העסקה?",
+    "Delete <b>{n} transactions</b> (Total: <b>{total}</b>)?": "למחוק <b>{n} עסקאות</b> (סה״כ: <b>{total}</b>)?",
+    "Cut <b>{cat}</b> by <b>{pct}</b> (≈{need}/mo of your {avg}/mo average)":
+        "לקצץ את <b>{cat}</b> ב-<b>{pct}</b> (≈{need} לחודש מתוך ממוצע של {avg} לחודש)",
+    "Trim {names} by <b>{pct}</b> each (≈{need}/mo together)": "לקצץ את {names} ב-<b>{pct}</b> כל אחת (≈{need} לחודש ביחד)",
+    "It stays hidden even if you re-import the same statement.": "היא תישאר מוסתרת גם אם תייבאו שוב את אותו הדוח.",
+    "transactions": "עסקאות",
+    "(Total:": "(סה״כ:",
+    "Offline: using that month's average rate. You can change it.": "אין חיבור: נעשה שימוש בשער הממוצע של אותו חודש. אפשר לשנות אותו.",
+
+    # ---- Wealth
+    "Wealth & Savings Portfolio": "תיק החיסכון וההון",
+    "Allocation by Savings Account": "חלוקה לפי חשבון חיסכון",
+    "Total Saved": "סך החיסכון",
+    "No savings accounts recorded yet.": "עדיין לא נרשמו חשבונות חיסכון.",
+
+    # ---- Trips
+    "Trips & Travel": "טיולים ונסיעות",
+    "← Trips": "→ טיולים",
+    "Rename / edit dates": "שינוי שם / תאריכים",
+    "Delete trip": "מחיקת טיול",
+    "Delete Trip": "מחיקת טיול",
+    "Edit Trip": "עריכת טיול",
+    "Edit trip": "עריכת טיול",
+    "Trip name": "שם הטיול",
+    "Please enter a trip name.": "נא להזין שם לטיול.",
+    "Daily Expenditure": "הוצאה יומית",
+    "Daily Avg": "ממוצע יומי",
+    "Trip Spend": "הוצאות הטיול",
+    "No dates": "אין תאריכים",
+    "Create Trip or Auto-Tag by Dates": "יצירת טיול או תיוג אוטומטי לפי תאריכים",
+    "Trip Name (e.g., US Road Trip, Poland):": "שם הטיול (למשל: טיול בארה״ב, פולין):",
+    "Auto-assign all expenses in this date window": "שיוך אוטומטי של כל ההוצאות בטווח התאריכים",
+    "Save Trip": "שמירת הטיול",
+    "assigned transactions will be untagged (they stay in your ledger).": "העסקאות המשויכות יוסרו מהטיול (הן יישארו ברשימה).",
+    "All": "כל",
+    "No trips defined yet. Use **Create Trip** above or assign transactions to a trip in **Activity**.":
+        "עדיין אין טיולים. השתמשו ב**יצירת טיול** למעלה או שייכו עסקאות לטיול ב**תנועות**.",
+
+    # ---- Analytics
+    "Cash Flow & Category Analytics": "ניתוח תזרים וקטגוריות",
+    "Analytics Month Range": "טווח החודשים לניתוח",
+    "No data available for analytics.": "אין נתונים לניתוח.",
+    "Ignore trips": "בלי טיולים",
+    "Average per month": "ממוצע לחודש",
+    "Months Ahead": "חודשים קדימה",
+    "Error bars": "טווח שגיאה",
+    "Error bars come from how much your monthly spending and income varied in the selected months.":
+        "טווח השגיאה מחושב לפי מידת השינוי בהוצאות ובהכנסות החודשיות בחודשים שנבחרו.",
+    "Optimism / Pessimism": "אופטימיות / פסימיות",
+    "Monthly Savings (₪)": "חיסכון חודשי (₪)",
+    "Save projection settings for Goals": "שמירת הגדרות התחזית ליעדים",
+    "Saved projection settings for Goals!": "הגדרות התחזית ליעדים נשמרו!",
+    "Off (excluded)": "כבוי (לא נכלל)",
+    "None selected": "לא נבחר דבר",
+    "Projection": "תחזית",
+
+    # ---- Goals
+    "Financial Goals": "יעדים פיננסיים",
+    "How to read a goal card": "איך לקרוא כרטיס יעד",
+    "Reading a goal card": "קריאת כרטיס יעד",
+    "Add Goal": "הוספת יעד",
+    "Add Financial Goal": "הוספת יעד פיננסי",
+    "Edit Goal": "עריכת יעד",
+    "Delete goal": "מחיקת יעד",
+    "Goal Name": "שם היעד",
+    "e.g., Emergency Fund, New Car, Japan Trip...": "למשל: קרן חירום, רכב חדש, טיול ליפן...",
+    "Target Amount (₪)": "סכום היעד (₪)",
+    "Due Date": "תאריך יעד",
+    "Save Goal": "שמירת היעד",
+    "Please enter a goal name.": "נא להזין שם ליעד.",
+    "Cash is assigned to High-priority goals first, then Medium, then Low.":
+        "המזומן מוקצה קודם ליעדים בעדיפות גבוהה, אחר כך בינונית ואחר כך נמוכה.",
+    "Filled today": "מכוסה היום",
+    "Free at due": "פנוי במועד",
+    "Priority and due date": "עדיפות ותאריך יעד",
+    "Cash is handed out High first, then Medium, then Low, even when a lower-priority goal is due sooner. The due date is when you need the money, followed by how long is left.":
+        "המזומן מחולק קודם לעדיפות גבוהה, אחר כך בינונית ואחר כך נמוכה, גם כשיעד בעדיפות נמוכה יותר מגיע מוקדם יותר. תאריך היעד הוא מתי צריך את הכסף, ואחריו כמה זמן נשאר.",
+    "The goal's name. Each goal keeps its own colour.": "שם היעד. לכל יעד צבע משלו.",
+    "The amount you need by the due date.": "הסכום שצריך עד תאריך היעד.",
+    "Status and confidence": "מצב וודאות",
+    ": the projected cash covers the target in time.": ": המזומן הצפוי מכסה את היעד בזמן.",
+    ": it only works out if your cash flow lands at the high end of the error bars.": ": זה מסתדר רק אם התזרים יהיה בקצה הגבוה של טווח השגיאה.",
+    ": the projection falls short. The text next to it says how solid that is: OKwallet reruns the projection at the low and high ends of the error bars.":
+        ": התחזית לא מגיעה ליעד. הטקסט שלידו אומר עד כמה זה בטוח: OKwallet מריץ את התחזית שוב בקצה הנמוך ובקצה הגבוה של טווח השגיאה.",
+    "When the cash requirement is met, or the month the goal becomes affordable if it is late.":
+        "מתי יהיה מספיק מזומן, או החודש שבו היעד יהיה בהישג יד אם הוא מאחר.",
+    "Share of the target that the projected cash covers on the due date.": "החלק מהיעד שהמזומן הצפוי מכסה בתאריך היעד.",
+    "The part of your free cash set aside for this goal now, after higher-priority goals take their share.":
+        "החלק מהמזומן הפנוי שמוקצה ליעד הזה כבר עכשיו, אחרי שיעדים בעדיפות גבוהה יותר לקחו את חלקם.",
+    "Projected cash available to this goal on its due date, after every higher-priority goal is paid.":
+        "המזומן הצפוי שיהיה פנוי ליעד הזה בתאריך היעד, אחרי תשלום כל היעדים בעדיפות גבוהה יותר.",
+    "Free at due minus the target: a buffer when you will have extra, a gap when you will be short.":
+        "הפנוי במועד פחות היעד: עודף כשיהיה יותר מהנדרש, חוסר כשיחסר.",
+    "Projections use the months, categories and error-bar setting chosen in Analytics → Projection.":
+        "התחזית משתמשת בחודשים, בקטגוריות ובטווח השגיאה שנבחרו בניתוח ← תחזית.",
+    "Tap the card": "הקישו על הכרטיס",
+    "Opens it. A goal short of its target shows the quickest ways to close the gap; at the bottom you can change the priority, edit the goal or delete it. Tap again to close.":
+        "הכרטיס נפתח. ליעד שלא מגיע לסכום מוצגות הדרכים המהירות לסגור את הפער; בתחתית אפשר לשנות עדיפות, לערוך או למחוק את היעד. הקשה נוספת סוגרת.",
+    "Projected funding at the due date": "המימון הצפוי בתאריך היעד",
+    "New laptop": "מחשב נייד חדש",
+    "8 months left": "עוד 8 חודשים",
+    "Prediction settings": "הגדרות התחזית",
+    "These settings come from Analytics → Projection. Change them there and tap **Save projection settings for Goals**.":
+        "ההגדרות האלה מגיעות מניתוח ← תחזית. אפשר לשנות אותן שם ולהקיש **שמירת הגדרות התחזית ליעדים**.",
+    "Base Date Range": "טווח התאריכים הבסיסי",
+    "Planned savings deposits": "הפקדות חיסכון מתוכננות",
+    "Trips in Prediction": "טיולים בתחזית",
+    "Opt / Pess": "אופט׳ / פסים׳",
+    "Projected net cash per month": "מזומן נטו צפוי לחודש",
+    "Ignored (excluded from expenses)": "לא נכללים (מחוץ להוצאות)",
+    "Included in expenses": "נכללים בהוצאות",
+    "No goals yet. Tap **Add Goal** to set a target amount, due date and priority.":
+        "אין עדיין יעדים. הקישו **הוספת יעד** כדי לקבוע סכום, תאריך יעד ועדיפות.",
+    "Ways to reach it": "דרכים להגיע ליעד",
+    "This goal is funded on time. No changes needed.": "היעד הזה ממומן בזמן. אין צורך בשינויים.",
+    "Tap for details ▾": "הקישו לפרטים ▾",
+    "Cut": "לקצץ את",
+    "Move the due date to": "להזיז את תאריך היעד אל",
+    "Raise its priority to": "להעלות את העדיפות לרמה",
+    "Lower the target to": "להוריד את היעד אל",
+    ", the cash projected to be free by the due date": ", המזומן הצפוי להיות פנוי עד תאריך היעד",
+    " (no other goal gets delayed)": " (אף יעד אחר לא יתעכב)",
+    "(no other goal gets delayed)": "(אף יעד אחר לא יתעכב)",
+    "goals funded on time. Cash goes to High, then Medium, then Low priority goals, using your projected net cash of":
+        "יעדים ממומנים בזמן. המזומן הולך קודם ליעדים בעדיפות גבוהה, אחר כך בינונית ואחר כך נמוכה, לפי המזומן נטו הצפוי שלך:",
+
+    # ---- Budgets
+    "Monthly Budgets": "תקציבים חודשיים",
+    "Budget History": "היסטוריית תקציבים",
+    "No budgets yet. Set a monthly limit for a category below.": "אין עדיין תקציבים. קבעו למטה תקרה חודשית לקטגוריה.",
+    "Set or change a budget": "קביעה או שינוי של תקציב",
+    "Monthly limit (₪)": "תקרה חודשית (₪)",
+    "Save budget": "שמירת התקציב",
+    "Set a budget to start tracking its history.": "קבעו תקציב כדי להתחיל לעקוב אחרי ההיסטוריה שלו.",
+    "No months to show yet.": "אין עדיין חודשים להצגה.",
+    "Months before a budget was first set use that first limit, so you can see how you would have done.":
+        "בחודשים שלפני קביעת התקציב נעשה שימוש בתקרה הראשונה, כדי שתראו איך הייתם עומדים בה.",
+    "(over the limit)": "(מעל התקרה)",
+
+    # ---- Recurring
+    "Recurring Charges & Subscriptions": "חיובים קבועים ומנויים",
+    "Bills and subscriptions: the same merchant, or a similar name, charged 3+ times in different months, however far apart. Dining, groceries, shopping and canteens are left out. Tap one to see all its charges.":
+        "חשבונות ומנויים: אותו בית עסק, או שם דומה, שחייב 3 פעמים או יותר בחודשים שונים, גם אם רחוקים זה מזה. מסעדות, סופר, קניות וקנטינות לא נכללים. הקישו על חיוב כדי לראות את כל החיובים שלו.",
+    "No recurring charges detected yet. OKwallet needs at least 3 charges from the same merchant in different months.":
+        "עדיין לא זוהו חיובים קבועים. OKwallet צריך לפחות 3 חיובים מאותו בית עסק בחודשים שונים.",
+    "ACTIVE RECURRING CHARGES": "חיובים קבועים פעילים",
+
+    # ---- Bank balance window
+    "Bank balance today (₪)": "היתרה בבנק היום (₪)",
+    "Enter what your bank account shows. Card charges that are not billed yet are still in it.":
+        "הזינו את מה שמופיע בחשבון הבנק. חיובי כרטיס שעוד לא ירדו עדיין כלולים בו.",
+
+    # ---- Import window
+    "Isracard (.xlsx), FIBI (.xls/.xlsx), Hever (.pdf), or any source you mapped (.xlsx/.xls/.csv)":
+        "ישראכרט (.xlsx), הבינלאומי (.xls/.xlsx), חבר (.pdf), או כל מקור שהגדרתם (.xlsx/.xls/.csv)",
+    "A bank or card the app doesn't recognise? Open **Data sources** in the menu and tap **Add a new data source** to map its columns once.":
+        "בנק או כרטיס שהאפליקציה לא מכירה? פתחו **מקורות נתונים** בתפריט והקישו **הוספת מקור נתונים חדש** כדי להגדיר את העמודות שלו פעם אחת.",
+    "Clear upload list": "ניקוי רשימת הקבצים",
+    "Import failed": "הייבוא נכשל",
+    "Upload complete": "ההעלאה הושלמה",
+    "Duplicates Skipped": "כפילויות שדולגו",
+    "Date Span": "טווח תאריכים",
+    "Detected Source": "מקור שזוהה",
+    "Couldn't read this file": "לא ניתן לקרוא את הקובץ",
+    "renamed from Hever": "שמות מחבר",
+    "already there, skipped": "כבר קיימות, דולגו",
+    "new · everything was already imported": "חדשות · הכול כבר יובא",
+    "no transactions found": "לא נמצאו עסקאות",
+    "already there": "כבר קיימות",
+    "Excel Statement": "דוח Excel",
+    "Hever PDF Catalog": "קטלוג PDF של חבר",
+    "Custom source": "מקור מותאם",
+    "Unknown layout. Open the menu, tap Add a new data source, and map its columns once.":
+        "מבנה לא מוכר. פתחו את התפריט, הקישו הוספת מקור נתונים חדש והגדירו את העמודות פעם אחת.",
+    "The date or name column was not found in this file": "עמודת התאריך או השם לא נמצאה בקובץ",
+    "The amount column was not found in this file": "עמודת הסכום לא נמצאה בקובץ",
+    "Could not decode CSV file": "לא ניתן לפענח את קובץ ה-CSV",
+
+    # ---- GitHub sync window
+    "Sync now": "סנכרון עכשיו",
+    "Syncing fintrack.db to GitHub...": "מסנכרן את fintrack.db ל-GitHub...",
+    "fintrack.db synced to GitHub.": "fintrack.db סונכרן ל-GitHub.",
+    "Syncing fintrack.db to GitHub in the background...": "מסנכרן את fintrack.db ל-GitHub ברקע...",
+    "Synced to GitHub.": "סונכרן ל-GitHub.",
+    "Syncing to GitHub...": "מסנכרן ל-GitHub...",
+    "No GITHUB_TOKEN set": "לא הוגדר GITHUB_TOKEN",
+    "Committed to GitHub": "נשמר ב-GitHub",
+    "File not found": "הקובץ לא נמצא",
+    "Unknown GitHub sync error": "שגיאת סנכרון לא ידועה",
+
+    # ---- Data sources window
+    "No statements imported yet.": "עדיין לא יובאו דוחות.",
+    "Payment day & ceiling": "יום חיוב ותקרה",
+    "Account type": "סוג חשבון",
+    "This is a credit card": "זה כרטיס אשראי",
+    "Payment day": "יום חיוב",
+    "Ceiling (₪, 0 = none)": "תקרה (₪, 0 = ללא)",
+    "no ceiling set": "לא הוגדרה תקרה",
+    "Add a new data source": "הוספת מקור נתונים חדש",
+    "Upload a statement from any bank or credit card (.xlsx, .xls or .csv) and point out which column holds what. OKwallet remembers the layout, so later files from this source import automatically through Import statements.":
+        "העלו דוח מכל בנק או כרטיס אשראי (.xlsx, .xls או .csv) וסמנו איזו עמודה מכילה מה. OKwallet זוכר את המבנה, כך שקבצים הבאים מהמקור הזה ייובאו אוטומטית דרך ייבוא דוחות.",
+    "Statement file": "קובץ דוח",
+    "This file has no rows.": "אין שורות בקובץ.",
+    "Header row (the row with the column titles)": "שורת הכותרות (השורה עם שמות העמודות)",
+    "Source name (shown as the account)": "שם המקור (מוצג כחשבון)",
+    "e.g. Leumi checking, Max card 1234": "למשל: עו״ש לאומי, כרטיס מקס 1234",
+    "**Required fields**": "**שדות חובה**",
+    "**Optional fields**": "**שדות רשות**",
+    "**Account type**": "**סוג חשבון**",
+    "Date order": "סדר התאריך",
+    "Day first (31/12)": "יום קודם (31/12)",
+    "Month first (12/31)": "חודש קודם (12/31)",
+    "Name / description": "שם / תיאור",
+    "One amount column": "עמודת סכום אחת",
+    "Separate money-out and money-in columns": "עמודות נפרדות לחובה ולזכות",
+    "Amount layout": "מבנה הסכום",
+    "Money out (debit)": "חובה (יוצא)",
+    "Money in (credit)": "זכות (נכנס)",
+    "Positive amounts are": "סכומים חיוביים הם",
+    "Expenses (money out)": "הוצאות (יוצא)",
+    "Income (money in)": "הכנסות (נכנס)",
+    "Credit cards usually list charges as positive numbers; bank exports often show money out as negative.":
+        "כרטיסי אשראי בדרך כלל מציגים חיובים כמספרים חיוביים; בדוחות בנק חובה מופיעה לרוב כמספר שלילי.",
+    "Currency column": "עמודת מטבע",
+    "Currency when not listed": "מטבע כשלא מצוין",
+    "Leave as (none) to let OKwallet categorise with its own rules.": "השאירו (ללא) כדי ש-OKwallet יסווג לפי הכללים שלו.",
+    "(none)": "(ללא)",
+    "Reference / transaction ID": "אסמכתה / מזהה עסקה",
+    "Helps skip duplicates when the same statement is imported twice.": "עוזר לדלג על כפילויות כשאותו דוח מיובא פעמיים.",
+    "This source is a credit card": "המקור הזה הוא כרטיס אשראי",
+    "The card bill for a month's charges leaves your bank on this day of the next month.":
+        "חיוב הכרטיס על הוצאות החודש יורד מהבנק ביום הזה בחודש הבא.",
+    "Credit ceiling (₪, optional, 0 = none)": "תקרת אשראי (₪, לא חובה, 0 = ללא)",
+    "Skip credit-card bill payments (so card spending is not counted twice)": "דילוג על תשלומי חיוב כרטיס (כדי שהוצאות הכרטיס לא ייספרו פעמיים)",
+    "source name": "שם המקור",
+    "money out / money in": "חובה / זכות",
+    "Still needed:": "עדיין חסר:",
+    "No transactions found. Check the header row, the date column and the amount columns.":
+        "לא נמצאו עסקאות. בדקו את שורת הכותרות, עמודת התאריך ועמודות הסכום.",
+    "Remember this layout for future files": "לזכור את המבנה לקבצים הבאים",
+    "Import transactions": "ייבוא העסקאות",
+    " (the rest were already imported)": " (השאר כבר יובאו)",
+    "(the rest were already imported)": "(השאר כבר יובאו)",
+    "Card": "כרטיס",
+    "Bank Account (FIBI)": "חשבון בנק (הבינלאומי)",
+    "e.g., Super-Pharm, Salary...": "למשל: סופר-פארם, משכורת...",
+
+    # ---- Backup window
+    "**Full backup**": "**גיבוי מלא**",
+    "Download full backup (one file)": "הורדת גיבוי מלא (קובץ אחד)",
+    "Restore a full backup (.db)": "שחזור מגיבוי מלא (.db)",
+    "Restore full backup": "שחזור הגיבוי",
+    "Backup restored.": "הגיבוי שוחזר.",
+    "Keeps everything: transactions, edits, goals, budgets, rules and settings.": "שומר הכול: עסקאות, עריכות, יעדים, תקציבים, כללים והגדרות.",
+    "On the phone this is the only copy of your data, so download one every week or two.":
+        "בטלפון זה העותק היחיד של הנתונים שלך, אז כדאי להוריד גיבוי כל שבוע-שבועיים.",
+    "**Excel files**": "**קובצי Excel**",
+    "Main DB": "מסד ראשי",
+    "Updates DB": "מסד עדכונים",
+    "Restore Main DB (financial_database.xlsx)": "שחזור המסד הראשי (financial_database.xlsx)",
+    "Load Main DB": "טעינת המסד הראשי",
+    "Main database restored.": "המסד הראשי שוחזר.",
+    "Restore Updates DB (user_updates.xlsx)": "שחזור מסד העדכונים (user_updates.xlsx)",
+    "Load Updates DB": "טעינת מסד העדכונים",
+    "Updates database restored.": "מסד העדכונים שוחזר.",
+    "I understand this removes all imported transactions": "אני מבין/ה שזה מוחק את כל העסקאות שיובאו",
+    "Reset Main DB": "איפוס המסד הראשי",
+    "This is not an OKwallet backup file (.db).": "זה לא קובץ גיבוי של OKwallet (.db).",
+    "This file has no OKwallet data in it.": "אין בקובץ נתונים של OKwallet.",
+
+    # ---- Categories window
+    "New category": "קטגוריה חדשה",
+    "e.g., Pets": "למשל: חיות מחמד",
+    "Type a name first.": "קודם הקלידו שם.",
+    "Move to": "העברה אל",
+
+    # ---- Suggestion window
+    "What would make OKwallet better? Your idea goes straight to the developer's email.":
+        "מה ישפר את OKwallet? הרעיון שלך נשלח ישירות למייל של המפתח.",
+    "Your suggestion": "ההצעה שלך",
+    "Your idea for a future update": "הרעיון שלך לעדכון הבא",
+    "Write your suggestion first.": "קודם כתבו את ההצעה.",
+    "Sending isn't connected yet. It will work after the next update.": "השליחה עוד לא מחוברת. היא תעבוד אחרי העדכון הבא.",
+
+    # ---- first run, misc
+    "Tap **☰** in the top right (or swipe left), open **Import statements**, and upload your Isracard, FIBI, or Hever statements. For any other bank or card, open **Data sources** → **Add a new data source**.":
+        "הקישו **☰** בפינה העליונה (או החליקו), פתחו **ייבוא דוחות** והעלו את הדוחות מישראכרט, הבינלאומי או חבר. לכל בנק או כרטיס אחר, פתחו **מקורות נתונים** ← **הוספת מקור נתונים חדש**.",
+    "In progress...": "בתהליך...",
+    "Error bars on forecasts come from your own data.": "טווחי השגיאה בתחזיות מחושבים מהנתונים שלך.",
+
+    # ---- currencies
+    "Israeli shekel": "שקל חדש",
+    "US dollar": "דולר אמריקאי",
+    "Euro": "אירו",
+    "Japanese yen": "ין יפני",
+    "British pound": "לירה שטרלינג",
+    "Chinese yuan": "יואן סיני",
+    "Australian dollar": "דולר אוסטרלי",
+    "Canadian dollar": "דולר קנדי",
+    "Swiss franc": "פרנק שווייצרי",
+    "Hong Kong dollar": "דולר הונג קונג",
+    "Singapore dollar": "דולר סינגפורי",
+    "Swedish krona": "כתר שוודי",
+    "South Korean won": "וון דרום קוריאני",
+    "Norwegian krone": "כתר נורווגי",
+    "New Zealand dollar": "דולר ניו זילנדי",
+    "Indian rupee": "רופי הודי",
+    "Mexican peso": "פסו מקסיקני",
+    "Taiwan dollar": "דולר טייוואני",
+    "South African rand": "ראנד דרום אפריקאי",
+    "Brazilian real": "ריאל ברזילאי",
+    "Danish krone": "כתר דני",
+    "Polish zloty": "זלוטי פולני",
+    "Thai baht": "באט תאילנדי",
+    "Turkish lira": "לירה טורקית",
+    "Czech koruna": "כתר צ׳כי",
+    "Hungarian forint": "פורינט הונגרי",
+    "UAE dirham": "דירהם אמירותי",
+    "Saudi riyal": "ריאל סעודי",
+    "Malaysian ringgit": "רינגיט מלזי",
+    "Indonesian rupiah": "רופיה אינדונזית",
+    "Philippine peso": "פסו פיליפיני",
+
+    # ---- What's new
+    "New Categories window in the menu: see all your categories, add new ones, or erase one and choose where its transactions go.":
+        "חלון קטגוריות חדש בתפריט: כל הקטגוריות במקום אחד, הוספת קטגוריות חדשות, או מחיקה של קטגוריה ובחירה לאן יעברו העסקאות שלה.",
+    "Add Transaction has the same currencies and exchange rates as Edit. The edit window starts fresh every time it opens.":
+        "בהוספת עסקה יש עכשיו אותם מטבעות ושערי חליפין כמו בעריכה. חלון העריכה נפתח נקי בכל פעם.",
+    "Month cards keep one size, the \"Month by category\" bar swipes with the card, and nothing jumps after a swipe.":
+        "כרטיסי החודשים שומרים על גודל קבוע, הפס \"החודש לפי קטגוריה\" זז יחד עם הכרטיס, ושום דבר לא קופץ אחרי החלקה.",
+    "Categories by Month can be shown as columns or as a continuous chart.": "את הקטגוריות לפי חודש אפשר להציג כעמודות או כתרשים רציף.",
+    "An arrow at the top takes you back up smoothly once you scroll down.": "חץ בראש המסך מחזיר למעלה בגלילה חלקה אחרי שגוללים למטה.",
+    "Goals keep their tips every time you open them, and cards close and open without jumps.":
+        "היעדים שומרים על הטיפים בכל פתיחה, והכרטיסים נפתחים ונסגרים בלי קפיצות.",
+    "Recurring bills open as one card. Imports show a clear result with the number of new transactions.":
+        "חיובים קבועים נפתחים ככרטיס אחד. הייבוא מציג תוצאה ברורה עם מספר העסקאות החדשות.",
+    "Info bubbles and menus always stay on screen.": "בועות מידע ותפריטים תמיד נשארים בתוך המסך.",
+    "Hever orders PDFs saved with \"Microsoft Print to PDF\" can now be read. Each Hever charge is renamed to the first 30 letters of its item.":
+        "עכשיו אפשר לקרוא קובצי PDF של הזמנות חבר שנשמרו עם \"Microsoft Print to PDF\". כל חיוב של חבר מקבל את 30 האותיות הראשונות של שם הפריט.",
+    "Edit a transaction's name, date, amount and currency. For a foreign currency, enter the exchange rate; USD and EUR rates are filled in for you.":
+        "אפשר לערוך שם, תאריך, סכום ומטבע של עסקה. במטבע זר מזינים את שער החליפין; שערי הדולר והאירו ממולאים אוטומטית.",
+    "Swiping between months or trips now drags the next card in with your finger.": "החלקה בין חודשים או טיולים מושכת עכשיו את הכרטיס הבא יחד עם האצבע.",
+    "Drop-downs open with their animation every time, and fold back up when closed.": "רשימות נפתחות עם אנימציה בכל פעם, ומתקפלות בחזרה כשסוגרים.",
+    "Pinch-zoom is off inside the app.": "הגדלה בצביטה כבויה בתוך האפליקציה.",
+    "Goals info: the numbers in the list are black on amber in dark mode too.": "מידע על יעדים: המספרים ברשימה שחורים על כתום גם במצב כהה.",
+    "New \"What's new\" window: opens once after each update, and any time from the version button at the bottom of the menu.":
+        "חלון \"מה חדש\" חדש: נפתח פעם אחת אחרי כל עדכון, ובכל זמן מכפתור הגרסה בתחתית התפריט.",
+    "New \"Add a suggestion\" button in the menu: write an idea for a future update and send it to the developer.":
+        "כפתור \"הצעה לשיפור\" חדש בתפריט: כתבו רעיון לעדכון הבא ושלחו אותו למפתח.",
+    "The bottom of the menu keeps clear of the phone's own buttons.": "תחתית התפריט לא מוסתרת על ידי הכפתורים של הטלפון.",
+    "Faster taps: months on Home, trips and Goals redraw only the part you touch.": "הקשות מהירות יותר: חודשים במסך הבית, טיולים ויעדים מציירים מחדש רק את החלק שנגעתם בו.",
+    "Recurring cards open instantly, without waiting for the server.": "כרטיסי חיובים קבועים נפתחים מיד, בלי לחכות לשרת.",
+    "Estimates are remembered until your data or settings change.": "התחזיות נשמרות עד שהנתונים או ההגדרות משתנים.",
+    "Much less data is sent per tap.": "נשלחים הרבה פחות נתונים בכל הקשה.",
+    "Data source cards open on tap, with their settings inside.": "כרטיסי מקורות הנתונים נפתחים בהקשה, עם ההגדרות בתוכם.",
+    "Swiping between months or trips slides the card with your finger.": "החלקה בין חודשים או טיולים מזיזה את הכרטיס יחד עם האצבע.",
+    "Cards and lists open with a short drop-down animation.": "כרטיסים ורשימות נפתחים עם אנימציה קצרה.",
+    "Bigger OKwallet title; number and date boxes fixed in dark mode.": "כותרת OKwallet גדולה יותר; תיבות מספרים ותאריכים תוקנו במצב כהה.",
+    "Credit card bills are no longer counted twice when the card's own statement is imported.": "חיובי כרטיס אשראי כבר לא נספרים פעמיים כשמייבאים גם את דוח הכרטיס עצמו.",
+    "Home: swipe the This month card to see past months, compared with their neighbours.": "בית: החליקו את כרטיס החודש כדי לראות חודשים קודמים, בהשוואה לחודשים הסמוכים.",
+    "Trips: swipe between trips; it wraps around.": "טיולים: החליקו בין טיולים; בסוף חוזרים להתחלה.",
+    "Readability fixes in dark mode, and the app keeps clear of the phone's bottom buttons.": "שיפורי קריאות במצב כהה, והאפליקציה לא מוסתרת על ידי הכפתורים התחתונים של הטלפון.",
+    "Recurring finds bills by name instead of by schedule, so uneven bills like electricity show up.": "חיובים קבועים מזוהים לפי שם ולא לפי מועד, כך שגם חשבונות לא סדירים כמו חשמל מופיעים.",
+    "Goal priority, edit and delete moved into the open goal card.": "העדיפות, העריכה והמחיקה של יעד עברו לתוך כרטיס היעד הפתוח.",
+    "FinTrack is now OKwallet.": "FinTrack נקראת עכשיו OKwallet.",
+    "New offline phone app: installs from the home screen and keeps all data on the phone.": "אפליקציה חדשה לטלפון שעובדת בלי אינטרנט: מותקנת ממסך הבית ושומרת את כל הנתונים בטלפון.",
+    "One-file full backup and restore.": "גיבוי ושחזור מלאים בקובץ אחד.",
+    "Tabs keep their filters and settings when you come back.": "הלשוניות שומרות את הסינון וההגדרות כשחוזרים אליהן.",
+    "The app no longer falls asleep in the background.": "האפליקציה כבר לא נרדמת ברקע.",
+    "No more jumbled screen while switching tabs.": "אין יותר מסך מבולגן במעבר בין לשוניות.",
+    "Data sources: mark cards, set their payment day and credit ceiling.": "מקורות נתונים: סימון כרטיסים, יום החיוב ותקרת האשראי שלהם.",
+    "Card charges count on the card's payment day; enter your bank balance to see free cash.": "חיובי כרטיס נספרים ביום החיוב של הכרטיס; הזינו את היתרה בבנק כדי לראות את המזומן הפנוי.",
+    "Home: new This month card with expected totals and certainty.": "בית: כרטיס חדש של החודש עם הסכומים הצפויים ורמת הוודאות.",
+    "Half-screen side menu with swipe gestures and small settings windows.": "תפריט צד בחצי מסך עם מחוות החלקה וחלונות הגדרות קטנים.",
+    "Add any bank or card statement as a new data source.": "אפשר להוסיף דוח מכל בנק או כרטיס כמקור נתונים חדש.",
+    "Categories by Month shows every category.": "הקטגוריות לפי חודש מציגות את כל הקטגוריות.",
+    "Activity: tap column headers to sort.": "תנועות: הקישו על כותרות העמודות כדי למיין.",
+    "Goals are funded strictly by priority; new budget history.": "היעדים ממומנים לפי סדר העדיפות בלבד; היסטוריית תקציבים חדשה.",
+    "Fixed a crash after using the chart range sliders.": "תוקנה קריסה אחרי שימוש במחווני הטווח של התרשימים.",
+    "Side menu replaces the tab grid; tappable transaction cards.": "תפריט צד במקום רשת הלשוניות; כרטיסי עסקאות שאפשר להקיש עליהם.",
+    "Goal priorities with a cash-flow simulation and ways to reach each goal.": "עדיפויות ליעדים עם הדמיית תזרים ודרכים להגיע לכל יעד.",
+    "New Budgets and Recurring tabs, and CSV export.": "לשוניות חדשות של תקציבים וחיובים קבועים, וייצוא ל-CSV.",
+    "Hebrew: switch the whole app to Hebrew (right to left) from the menu.": "עברית: אפשר להעביר את כל האפליקציה לעברית (מימין לשמאל) מהתפריט.",
+    "The language choice is remembered, and your data stays as it is.": "בחירת השפה נשמרת, והנתונים שלך נשארים כמו שהם.",
+})
+
+for _en, _he in [
+    # ---- counts and lists
+    ("1 transaction", "עסקה אחת"),
+    ("{n#} transactions", "{n} עסקאות"),
+    ("{n#} Transactions Selected", "{n} עסקאות נבחרו"),
+    ("1 Transactions Selected", "עסקה אחת נבחרה"),
+    ("{n#} selected", "{n} נבחרו"),
+    ("{n#} tx", "{n} עסק׳"),
+    ("{n#} tx · per page:", "{n} עסק׳ · בכל עמוד:"),
+    ("{n#} active", "{n} פעילים"),
+    ("{n#} months", "{n} חודשים"),
+    ("{n#} categories · tap 🗑️ to erase one", "{n} קטגוריות · הקישו 🗑️ כדי למחוק"),
+    ("Page {p#} / {n#}", "עמוד {p} מתוך {n}"),
+    ("{a#} of {b#}", "{a} מתוך {b}"),
+    ("Total ({n#} charges)", "סה״כ ({n} חיובים)"),
+    ("{n#} charges", "{n} חיובים"),
+    ("Ended or paused ({n#})", "הסתיימו או הופסקו ({n})"),
+    ("Saved sources ({n#})", "מקורות שמורים ({n})"),
+    ("Older months ({n#})", "חודשים קודמים ({n})"),
+    ("All ({n#})", "הכול ({n})"),
+    ("All {n#} met", "כל ה-{n} עמדו בתקציב"),
+    ("{a#} of {b#} met", "{a} מתוך {b} עמדו בתקציב"),
+    ("In progress · {a#} of {b#} within budget so far", "בתהליך · {a} מתוך {b} בתוך התקציב עד עכשיו"),
+    ("{n#} over budget", "{n} בחריגה"),
+    ("{n#} over budget • 1 budgets", "{n} בחריגה • תקציב אחד"),
+    ("{n#} over budget • {b#} budgets", "{n} בחריגה • {b} תקציבים"),
+    ("{p#}% used • {sub}", "{p}% נוצל • {sub}"),
+    ("{v#} left", "נותרו {v}"),
+    ("{v#} over", "חריגה של {v}"),
+    ("Budgeted spend · {m}", "הוצאה מתוקצבת · {m}"),
+    ("{cat~}: met {a#}/{b#} months", "{cat}: עמד בתקציב {a}/{b} חודשים"),
+    ("{head} in {m}: {rest~}", "{head} ב-{m}: {rest}"),
+    ("on pace for {v#}", "בקצב של {v}"),
+    ("current budget {v#}", "תקציב נוכחי {v}"),
+    ("Average over the last {n#} months: {v#}/mo", "ממוצע ב-{n} החודשים האחרונים: {v} לחודש"),
+    ("+{n#} expenses", "+{n} הוצאות"),
+    ("+{n#} incomes", "+{n} הכנסות"),
+    ("{n#} already there", "{n} כבר קיימות"),
+    ("1 expense", "הוצאה אחת"),
+    ("{n#} expenses", "{n} הוצאות"),
+    ("1 income", "הכנסה אחת"),
+    ("{n#} incomes", "{n} הכנסות"),
+    ("new transaction", "עסקה חדשה"),
+    ("new transactions", "עסקאות חדשות"),
+    ("Upload complete · {a#} of {b#} file read", "ההעלאה הושלמה · {a} מתוך {b} קבצים נקראו"),
+    ("Upload complete · {a#} of {b#} files read", "ההעלאה הושלמה · {a} מתוך {b} קבצים נקראו"),
+    ("Upload complete · 1 file imported", "ההעלאה הושלמה · קובץ אחד יובא"),
+    ("Upload complete · {n#} files imported", "ההעלאה הושלמה · {n} קבצים יובאו"),
+    ("Importing {n#} file(s)...", "מייבא {n} קבצים..."),
+    ("Error: {e~}", "שגיאה: {e}"),
+    ("Could not read this file: {e~}", "לא ניתן לקרוא את הקובץ: {e}"),
+    ("Could not read transactions with this mapping: {e~}", "לא ניתן לקרוא עסקאות לפי ההגדרה הזו: {e}"),
+    ("{src~}: imported {a#} expenses and {b#} income entries", "{src}: יובאו {a} הוצאות ו-{b} הכנסות"),
+    ("Still needed: {x~}", "עדיין חסר: {x}"),
+    ("GitHub sync skipped or failed: {m~}", "סנכרון GitHub דולג או נכשל: {m}"),
+    ("Saved locally ({m~})", "נשמר במכשיר ({m})"),
+    ("All income: {a} → {b} ({n#} entries)", "כל ההכנסות: {a} ← {b} ({n} רשומות)"),
+
+    # ---- months and dates
+    ("{m}: actual", "{m}: בפועל"),
+    ("{m}: so far → expected", "{m}: עד עכשיו ← צפוי"),
+    ("{m} in full: {n#} expenses, net {v#}.", "{m} במלואו: {n} הוצאות, נטו {v}."),
+    ("Arrows compare it with the month before ({m} is still running).", "החיצים משווים לחודש הקודם ({m} עוד לא הסתיים)."),
+    ("Arrows compare the expected month with {m}.", "החיצים משווים את החודש הצפוי ל{m}."),
+    ("No {m} data yet (latest {d}), so this is a full-month estimate.", "אין עדיין נתונים ל{m} (האחרונים מ-{d}), אז זו הערכה לחודש שלם."),
+    ("(day {d#}).", "(יום {d})."),
+    ("(day {d#})", "(יום {d})"),
+    ("By day {d#} you usually have spent {p#} of a month.", "עד היום ה-{d} בדרך כלל הוצא {p} מהחודש."),
+    ("Paycheck {v#} received", "התקבלה משכורת {v}"),
+    ("Paycheck {v#} expected on the 1st", "משכורת של {v} צפויה ב-1 לחודש"),
+    ("Paycheck {v#} expected on the 1st (not in the data yet)", "משכורת של {v} צפויה ב-1 לחודש (עוד לא בנתונים)"),
+    ("card bills due by month end {v#}.", "חיובי כרטיס עד סוף החודש {v}."),
+    ("card bills due by month end {v#}", "חיובי כרטיס עד סוף החודש {v}"),
+    ("History: {a} → {b} ({n#} months), {s}, from your prediction settings.", "היסטוריה: {a} ← {b} ({n} חודשים), {s}, לפי הגדרות התחזית שלך."),
+    ("{v#} so far · ±{b#}", "{v} עד עכשיו · ±{b}"),
+    ("now {v#} · ±{b#}", "עכשיו {v} · ±{b}"),
+    ("{d#} vs {m}", "{d} מול {m}"),
+    ("{d#} {p#} vs {m}", "{d} {p} מול {m}"),
+    ("= {m}", "= {m}"),
+    ("{p#}% Spent", "{p}% הוצאה"),
+    ("+{n#} more: {v}", "+{n} נוספות: {v}"),
+    ("(next {d})", "(הבא {d})"),
+    ("{lvl} certainty", "ודאות {lvl}"),
+    ("Custom range: {a} → {b}", "טווח מותאם: {a} ← {b}"),
+
+    # ---- goals
+    ("· Due {d} · {t}", "· עד {d} · {t}"),
+    ("{m#}M {d#}D left", "עוד {m} ח׳ ו-{d} ימים"),
+    ("past due ({m#}M {d#}D)", "באיחור ({m} ח׳ ו-{d} ימים)"),
+    ("{m#}M {d#}D", "{m} ח׳ ו-{d} ימים"),
+    ("Cash requirement met by {d}", "המזומן הנדרש יהיה זמין עד {d}"),
+    ("Reachable around {d} (+{n#} mo)", "בהישג יד בסביבות {d} (+{n} ח׳)"),
+    ("Not reachable within {n#} years at the current rate", "לא בהישג יד תוך {n} שנים בקצב הנוכחי"),
+    ("short {v#}", "חסרים {v}"),
+    ("(+1 month)", "(+חודש)"),
+    ("(+{n#} months)", "(+{n} חודשים)"),
+    ("Raise its priority to High", "להעלות את העדיפות לגבוהה"),
+    ("by", "ב-"),
+    ("each (≈{v#}/mo together)", "כל אחת (≈{v} לחודש ביחד)"),
+    ("(≈{a#}/mo of your {b#}/mo average)", "(≈{a} לחודש מתוך ממוצע של {b} לחודש)"),
+    ("Trim {names~} by", "לקצץ את {names} ב-"),
+    ("(this would delay: {x~})", "(זה יעכב את: {x})"),
+    ("Redirect {v#}/mo of your planned savings deposits (covers {p#}% of the gap)", "להפנות {v} לחודש מההפקדות המתוכננות לחיסכון (מכסה {p}% מהפער)"),
+    ("Review recurring charges ({v#}/mo): cancelling covers {p#}% of the gap", "לבדוק את החיובים הקבועים ({v} לחודש): ביטול יכסה {p}% מהפער"),
+    ("Review recurring charges ({v#}/mo, e.g. {x~}): cancelling covers {p#}% of the gap", "לבדוק את החיובים הקבועים ({v} לחודש, למשל {x}): ביטול יכסה {p}% מהפער"),
+    ("Add {v#}/mo of extra income until {d}", "להוסיף הכנסה של {v} לחודש עד {d}"),
+    ("goals funded on time. Cash goes to High, then Medium, then Low priority goals, using your projected net cash of {v#}/mo.",
+     "יעדים ממומנים בזמן. המזומן הולך קודם ליעדים בעדיפות גבוהה, אחר כך בינונית ואחר כך נמוכה, לפי מזומן נטו צפוי של {v} לחודש."),
+    ("Free cash now: **{a#}** = bank {b#} minus card bills not paid yet {c#} (set the bank balance in ☰ → Bank balance)",
+     "מזומן פנוי עכשיו: **{a}** = בנק {b} פחות חיובי כרטיס שעוד לא שולמו {c} (את היתרה בבנק מגדירים ב-☰ ← יתרה בבנק)"),
+    ("Free cash now: **{a#}** (set the bank balance in ☰ → Bank balance)",
+     "מזומן פנוי עכשיו: **{a}** (את היתרה בבנק מגדירים ב-☰ ← יתרה בבנק)"),
+    ("Mo 1:", "חודש 1:"),
+    ("Mo 12:", "חודש 12:"),
+    ("{v#} / mo", "{v} / חודש"),
+    ("{v#}/mo avg", "{v} לחודש בממוצע"),
+    ("{v#}/mo deducted from cash", "{v} לחודש יורדים מהמזומן"),
+    ("{v#}/mo", "{v} לחודש"),
+    ("+{v#} / mo", "+{v} / חודש"),
+    ("Expenses ({x})", "הוצאות ({x})"),
+    ("Income ({x})", "הכנסות ({x})"),
+    ("±{z#}σ ({p#}): Exp ± {a#}, Inc ± {b#} per month", "±{z}σ ({p}): הוצאות ± {a}, הכנסות ± {b} לחודש"),
+    ("Next {n#} months in total", "סה״כ ב-{n} החודשים הבאים"),
+    ("Projection ({x})", "תחזית ({x})"),
+    ("{n#}m", "{n} ח׳"),
+    ("Sav {v#}/m", "חיסכון {v} לח׳"),
+
+    # ---- activity, trips, edit windows
+    ("Trip: {t~}", "טיול: {t}"),
+    ("Trip {a#} of {b#} · swipe left or right", "טיול {a} מתוך {b} · החליקו ימינה או שמאלה"),
+    ("Previous: {name~}", "הקודם: {name}"),
+    ("{x~} (Credit/Refund)", "{x} (זיכוי/החזר)"),
+    ("{x} ({n#})", "{x} ({n})"),
+    ("Next: {name~}", "הבא: {name}"),
+    ("Delete {n#} Transactions", "מחיקת {n} עסקאות"),
+    ("Delete {x~}", "מחיקת {x}"),
+    ("Edit {x~}", "עריכת {x}"),
+    ("Erase {x~}", "מחיקת {x}"),
+    ("Hide {x~}", "הסתרת {x}"),
+    ("Show {x~}", "הצגת {x}"),
+    ("Always apply to all {n#} selected merchants", "להחיל תמיד על כל {n} בתי העסק שנבחרו"),
+    ("Always apply to '{x~}'", "להחיל תמיד על '{x}'"),
+    ("Always apply to {x}", "להחיל תמיד על {x}"),
+    ("Amount ({c~})", "סכום ({c})"),
+    ("Exchange rate: 1 {c~} = ? ₪", "שער חליפין: 1 {c} = ? ₪"),
+    ("Daily rate for {d} (downloaded). You can change it.", "השער היומי ל-{d} (הורד מהרשת). אפשר לשנות אותו."),
+    ("Type the {c~} rate for that day.", "הקלידו את שער ה-{c} של אותו יום."),
+    ("Please enter the {c~} exchange rate.", "נא להזין את שער החליפין של {c}."),
+    ("Manual ({x~})", "ידני ({x})"),
+    ("Paid on the {d} of the following month", "משולם ב-{d} בחודש שאחריו"),
+    ("{d} of each month", "{d} בכל חודש"),
+    ("Ceiling {a#} · used this month {b#} ({p#}%)", "תקרה {a} · נוצל החודש {b} ({p}%)"),
+    ("Charged this month {v#}", "חויב החודש {v}"),
+    ("next bill {v#} on {d}", "החיוב הבא {v} ב-{d}"),
+    ("next ~{d}", "הבא ~{d}"),
+    ("last {d}", "אחרון {d}"),
+    ("'{x~}' already exists.", "'{x}' כבר קיימת."),
+    ("Added '{x~}'.", "'{x}' נוספה."),
+    ("**Erase '{x~}'?** 1 transaction use it. Move them to:", "**למחוק את '{x}'?** עסקה אחת משויכת אליה. להעביר אותה אל:"),
+    ("**Erase '{x~}'?** {n#} transactions use it. Move them to:", "**למחוק את '{x}'?** {n} עסקאות משויכות אליה. להעביר אותן אל:"),
+    ("**Erase '{x~}'?** No transactions use it.", "**למחוק את '{x}'?** אין עסקאות שמשויכות אליה."),
+    ("Erased '{x~}'. 1 transaction moved to '{y~}'.", "'{x}' נמחקה. עסקה אחת הועברה אל '{y}'."),
+    ("Erased '{x~}'. {n#} transactions moved to '{y~}'.", "'{x}' נמחקה. {n} עסקאות הועברו אל '{y}'."),
+    ("Erased '{x~}'.", "'{x}' נמחקה."),
+    ("Card charges not billed yet: {a#} → free cash after the card bills: **{b#}**. Card charges are paid on each card's payment day of the following month (set it in Data sources).",
+     "חיובי כרטיס שעוד לא ירדו: {a} ← מזומן פנוי אחרי חיובי הכרטיסים: **{b}**. חיובי כרטיס יורדים ביום החיוב של כל כרטיס בחודש שאחרי (מגדירים אותו במקורות נתונים)."),
+    ("expenses ({v#}) ·", "הוצאות ({v}) ·"),
+    ("income ({v#}) · {a} → {b}", "הכנסות ({v}) · {a} ← {b}"),
+    ("V{v~} · What's new", "V{v} · מה חדש"),
+]:
+    _he_rule(_en, _he)
+
+# Ordinal day numbers: 1st, 2nd, 23rd -> 1, 2, 23
+HE_RULES.append((re.compile(r"(\d+)(?:st|nd|rd|th)"), r"\1"))
+# "December 2026"
+HE_RULES.append((re.compile(r"(%s) (\d{4})" % "|".join(calendar.month_name[1:])),
+                 lambda m: f"{HE[m.group(1)]} {m.group(2)}"))
+# "2 Dec 2026" (What's new dates)
+HE_RULES.append((re.compile(r"(\d{1,2}) (%s) (\d{4})" % "|".join(calendar.month_abbr[1:])),
+                 lambda m: f"{m.group(1)} ב{_HE_MONTHS[list(calendar.month_abbr).index(m.group(2)) - 1]} {m.group(3)}"))
+# "CAD · Canadian dollar" (currency list) is split on " · " and each part looked up.
+
+
+st._ft_tr, st._ft_is_he, st._ft_tr_fig = tr, is_he, _tr_fig
+_i18n_patch_streamlit()
 
 _STATE_DEFAULTS = {
     "dark_mode": False,
@@ -1373,20 +2538,60 @@ _BASE_CSS_FULL = re.sub(r"BLK\(([\w-]+)\)", lambda m: _blk(m.group(1)), _BASE_CS
 _BASE_CSS_ID = hashlib.md5(_BASE_CSS_FULL.encode("utf-8")).hexdigest()[:10]
 
 
+_RTL_CSS = r"""
+/* ---------- Hebrew: right-to-left ---------- */
+.stApp, div[data-testid="stDialog"] [role="dialog"], div[data-baseweb="popover"], div[data-baseweb="tooltip"], [role="tooltip"] { direction: rtl; }
+.stApp div[data-testid="stMarkdownContainer"], div[data-testid="stDialog"] div[data-testid="stMarkdownContainer"] { text-align: right; }
+.js-plotly-plot, .stPlotlyChart, [data-testid="stNumberInputContainer"] input, [data-testid="stDateInput"] input,
+input[type="number"], input[inputmode="decimal"], input[inputmode="numeric"] { direction: ltr; }
+[data-testid="stNumberInputContainer"] input { text-align: right; }
+input, textarea { unicode-bidi: plaintext; }
+.app-title-hdr .name { direction: ltr; }
+.rec-name, .rec-tx-desc { text-align: right; }
+.drawer-title { padding-left: 0; padding-right: 6px; }
+.drawer-section { margin: 4px 4px 0 0; }
+BLK(side-drawer-marker) {
+    right: auto !important; left: 0 !important;
+    border-left: none !important; border-right: 1px solid var(--menu-border) !important;
+    animation-name: ftSlideInL !important;
+}
+@keyframes ftSlideInL { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+BLK(side-drawer-marker) .st-key-_w_dark_mode { margin-left: 0 !important; margin-right: auto !important; }
+.ft-peek-prev { right: auto; left: calc(100% + 16px); }
+.ft-peek-next { left: auto; right: calc(100% + 16px); }
+.goal-card { border-left-width: 1px !important; border-right-width: 4px !important; }
+.stApp div[class*="st-key-goal_ctrl_"] { border-left-width: 1px; border-right-width: 4px; }
+.stApp BLK(drawer-nav) .stButton button { border-left: none !important; border-right: 3px solid transparent !important; }
+.stApp BLK(drawer-nav) .stButton button[kind="primary"],
+.stApp BLK(drawer-nav) .stButton button[data-testid="stBaseButton-primary"] { border-right-color: var(--sel-border) !important; }
+.trip-card { border-left: 1px solid var(--border-col) !important; border-right: 4px solid #06b6d4 !important; }
+.prio-dot { margin-right: 0; margin-left: 4px; }
+[data-testid="stSlider"] [data-baseweb="slider"] { direction: ltr; }
+[data-testid="stDateInputField"] { direction: ltr; }
+.gi-stage { padding-left: 20px; padding-right: 36px; }
+.gi-stage [data-gs="l"]::before { right: auto; margin-right: 0; left: 100%; margin-left: 2px; }
+.gi-stage [data-gs="l"]::after { right: auto; left: calc(100% + 16px + 14px - 9px); }
+.gi-stage [data-gs="r"]::before { left: auto; margin-left: 0; right: 100%; margin-right: 2px; }
+.gi-stage [data-gs="r"]::after { left: auto; right: calc(100% + 13px + 14px - 9px); }
+"""
+_RTL_CSS_FULL = re.sub(r"BLK\(([\w-]+)\)", lambda m: _blk(m.group(1)), _RTL_CSS)
+
+
 def inject_theme_css(dark_mode: bool):
     """The big style sheet goes to the phone once per visit (the helper script keeps a copy in the page);
-    later taps only send the light / dark colours."""
+    later taps only send the light / dark colours (and the right-to-left rules in Hebrew)."""
     t = THEMES["dark" if dark_mode else "light"]
     root_vars = "".join(f"--{k.replace('_', '-')}: {v};" for k, v in t.items())
+    rtl = _RTL_CSS_FULL if is_he() else ""
     if st.session_state.get("_css_sent") == _BASE_CSS_ID:
-        st.markdown(f"<style>:root, .stApp {{{root_vars}}}</style>", unsafe_allow_html=True)
+        st.markdown(f"<style>:root, .stApp {{{root_vars}}}{rtl}</style>", unsafe_allow_html=True)
     else:
-        st.markdown(f"<style>:root, .stApp {{{root_vars}}}{_BASE_CSS_FULL}</style>", unsafe_allow_html=True)
+        st.markdown(f"<style>:root, .stApp {{{root_vars}}}{_BASE_CSS_FULL}{rtl}</style>", unsafe_allow_html=True)
 
 
 # Helper code is installed ONCE into the main page (not the iframe), so its listeners survive the
 # iframe being replaced on every Streamlit rerun. Each rerun only updates the theme and re-runs the hooks.
-_UX_CORE_VERSION = "46.0-6"
+_UX_CORE_VERSION = "47.0-4"
 _UX_CORE_JS = r"""
 (function() {
     const win = window;
@@ -1541,6 +2746,52 @@ _UX_CORE_JS = r"""
         } catch (err) {}
     }
 
+    // Hebrew: the words Streamlit draws itself (file picker, dropdowns, date picker)
+    const HE_UI = {
+        'Drag and drop files here': 'גררו קבצים לכאן', 'Drag and drop file here': 'גררו קובץ לכאן',
+        'Browse files': 'בחירת קבצים', 'Upload': 'העלאה', 'Choose an option': 'בחרו אפשרות',
+        'Choose options': 'בחרו אפשרויות', 'No results': 'אין תוצאות', 'Clear all': 'ניקוי הכול',
+        'Press Enter to apply': 'Enter להחלה', 'Press Enter to submit form': 'Enter לשליחה',
+        'Su': 'א׳', 'Mo': 'ב׳', 'Tu': 'ג׳', 'We': 'ד׳', 'Th': 'ה׳', 'Fr': 'ו׳', 'Sa': 'ש׳'
+    };
+    const HE_DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+    const HE_MON = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+    const EN_MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    function heWord(t) {
+        if (HE_UI[t]) return HE_UI[t];
+        let m = t.match(/^(?:Limit )?(\S+) per file(.*)$/);
+        if (m) return 'עד ' + m[1] + ' לקובץ' + m[2];
+        m = t.match(/^([A-Z][a-z]+)( \d{4})?$/);
+        if (m && EN_MON.indexOf(m[1]) >= 0) return HE_MON[EN_MON.indexOf(m[1])] + (m[2] || '');
+        return null;
+    }
+    function heBuiltins() {
+        const a = doc.querySelector('.stApp');
+        if (!a || win.getComputedStyle(a).direction !== 'rtl') return;
+        doc.querySelectorAll('[data-testid="stFileUploader"], [data-baseweb="popover"], [data-baseweb="select"], [data-testid="InputInstructions"], [data-testid="stDateInputCalendar"]').forEach(function(root) {
+            const w = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            let n;
+            while ((n = w.nextNode())) {
+                const t = n.nodeValue.trim();
+                if (!t || !/[A-Za-z]/.test(t)) continue;
+                const h = heWord(t);
+                if (h) n.nodeValue = n.nodeValue.replace(t, h);
+            }
+        });
+        // Calendar weekday letters (S M T W T F S): by column, since S and T repeat
+        doc.querySelectorAll('[data-testid="stDateInputCalendar"] thead tr').forEach(function(tr) {
+            const ths = tr.querySelectorAll('th');
+            if (ths.length !== 7) return;
+            ths.forEach(function(th, i) {
+                const w = doc.createTreeWalker(th, NodeFilter.SHOW_TEXT);
+                let n;
+                while ((n = w.nextNode())) {
+                    if (/^[A-Za-z]{1,3}$/.test(n.nodeValue.trim())) n.nodeValue = HE_DAYS[i];
+                }
+            });
+        });
+    }
+
     // Streamlit may reuse the closed drawer's DOM node for another element: drop the swipe styles once it is gone
     function clearSwipeStyles() {
         const mk = doc.querySelector('.side-drawer-marker');
@@ -1645,6 +2896,7 @@ _UX_CORE_JS = r"""
         watchTabSwitch();
         clearSwipeStyles();
         pinWidgetLocale();
+        heBuiltins();
         lockSelects();
         bindScrollTargets();
         syncSticky();
@@ -1664,7 +2916,10 @@ _UX_CORE_JS = r"""
         win.__ftCoreObserver.observe(doc.body, { childList: true, subtree: true });
     }
 
-    // 4. Swipe left anywhere to open the side menu; swipe right to close it (the drawer follows the finger)
+    const isRtl = function() { const a = doc.querySelector('.stApp'); return !!a && win.getComputedStyle(a).direction === 'rtl'; };
+    win.__ftIsRtl = isRtl;
+    // 4. Swipe left anywhere to open the side menu; swipe right to close it (the drawer follows the finger).
+    // In Hebrew (right-to-left) everything is mirrored: the menu sits on the left and next is to the left.
     if (!win.__ftSwipeBound2) {
         win.__ftSwipeBound2 = true;
         win.__ftSwipeBound = true;
@@ -1709,7 +2964,7 @@ _UX_CORE_JS = r"""
                 if (win.__ftSlide) return;
                 if (sw.dragging || (Math.abs(zdx) > 10 && Math.abs(zdx) > Math.abs(zdy))) {
                     sw.dragging = true;
-                    const has = sw.zoneEl.querySelector(zdx < 0 ? '.ft-peek-next' : '.ft-peek-prev');
+                    const has = sw.zoneEl.querySelector((zdx < 0) !== isRtl() ? '.ft-peek-next' : '.ft-peek-prev');
                     sw.zoneEl.dataset.ftSlide = '1';
                     sw.zoneEl.style.setProperty('transition', 'none', 'important');
                     sw.zoneEl.style.setProperty('transform', 'translateX(' + (has ? zdx : zdx * 0.25) + 'px)', 'important');
@@ -1718,7 +2973,8 @@ _UX_CORE_JS = r"""
             }
             if (!sw.ok || !sw.drawer || e.touches.length !== 1) return;
             const dx = e.touches[0].clientX - sw.x, dy = e.touches[0].clientY - sw.y;
-            if (dx > 8 && dx > Math.abs(dy)) {
+            const closing = isRtl() ? dx < -8 : dx > 8;
+            if (closing && Math.abs(dx) > Math.abs(dy)) {
                 sw.drawer.dataset.ftSwipe = '1';
                 sw.drawer.style.setProperty('transition', 'none', 'important');
                 sw.drawer.style.setProperty('transform', 'translateX(' + dx + 'px)', 'important');
@@ -1748,15 +3004,15 @@ _UX_CORE_JS = r"""
             const horiz = Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.4 && (Date.now() - sw.t) < 900;
             if (drawer) {
                 drawer.style.removeProperty('transition');
-                if (horiz && dx > 0) {
+                if (horiz && (dx > 0) !== isRtl()) {
                     drawer.dataset.ftSwipe = '1';
-                    drawer.style.setProperty('transform', 'translateX(110%)', 'important');
+                    drawer.style.setProperty('transform', 'translateX(' + (isRtl() ? '-110%' : '110%') + ')', 'important');
                     if (!clickKey('menu_close_btn')) clickKey('menu_backdrop_btn');
                 } else {
                     drawer.style.removeProperty('transform');
                 }
             } else if ((horiz || (zoneEl && zGo)) && zone) {
-                const k = dx < 0 ? zone.getAttribute('data-next') : zone.getAttribute('data-prev');
+                const k = (dx < 0) !== isRtl() ? zone.getAttribute('data-next') : zone.getAttribute('data-prev');
                 const b = k ? doc.querySelector('.st-key-' + k + ' button') : null;
                 if (b && !b.disabled && !win.__ftSlide) {
                     b.click();
@@ -1764,7 +3020,7 @@ _UX_CORE_JS = r"""
                     zoneEl.style.setProperty('transition', 'transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)', 'important');
                     zoneEl.style.removeProperty('transform');
                 }
-            } else if (horiz && dx < 0) {
+            } else if (horiz && (dx < 0) !== isRtl()) {
                 clickKey('menu_btn');
             }
         };
@@ -1849,7 +3105,8 @@ _UX_CORE_JS = r"""
             const mk = zoneMarkerFor(key);
             const blk = zoneBlock(mk);
             if (!blk) return;
-            const dir = mk.getAttribute('data-next') === key ? -1 : 1;   // next: the strip moves left
+            let dir = mk.getAttribute('data-next') === key ? -1 : 1;   // next: the strip moves left
+            if (win.__ftIsRtl && win.__ftIsRtl()) dir = -dir;          // Hebrew: next comes in from the left
             const peek = blk.querySelector(dir < 0 ? '.ft-peek-next' : '.ft-peek-prev');
             if (!peek) return;
             const sl = { key: key, target: peek.getAttribute('data-target'), t: Date.now(), blk: blk, moveMs: 250, dist: dir * (blk.offsetWidth + 16) };
@@ -2317,7 +3574,7 @@ def short_cat(cat):
 # ==============================================================================
 # 3. SHARED PROCESS RESOURCES (survive Streamlit reruns)
 # ==============================================================================
-@st.cache_resource
+@st.cache_resource(show_spinner=False)
 def _shared_resources():
     return {
         "sqlite_lock": threading.Lock(),
@@ -3525,7 +4782,7 @@ def goal_card_html(d, badges=False):
 
     gap_l, gap_v = d["gap"]
     return squash_html(f"""
-    <div class="ft-card goal-card{' goal-open' if d.get('open') else ''}" style="border-left-color:{d['col']};">
+    <div class="ft-card goal-card{' goal-open' if d.get('open') else ''}" style="{_bl()}-color:{d['col']};">
         <div class="goal-top">
             <div class="goal-info">
                 <div class="goal-sub"{b(1)}><span class="prio-dot" style="background:{d['p_col']};"></span><span style="color:{d['p_col']} !important;">{d['priority']}</span> · Due {d['due_lbl']} · {d['time_lbl']}</div>
@@ -3534,7 +4791,7 @@ def goal_card_html(d, badges=False):
                 <div{b(4)}><span class="ft-pill" style="background:{d['s_bg']};color:{d['s_fg']} !important;">{d['status']}</span><span class="goal-meta">{d['conf']}</span></div>
                 <div class="goal-meta"{b(5)}>{d['eta_lbl']}</div>
             </div>
-            <div class="goal-pie" title="Projected funding at the due date"{b(6, "r")}>
+            <div class="goal-pie" title="{tr('Projected funding at the due date')}"{b(6, "r")}>
                 {make_goal_pie_svg(d['fill_pct'], color_hex=d['col'], text_col=THEME['text_main'], track_col=THEME['pie_track'])}
             </div>
         </div>
@@ -5506,7 +6763,8 @@ def open_delete_tx_confirm_popup(rows_to_delete_df):
             "<br><span style='font-size:0.75rem;opacity:0.85;'>It stays hidden even if you re-import the same statement.</span>"
         )
     else:
-        msg_html = f"Delete <b>{n_del} transactions</b> (Total: <b>₪{float(rows_to_delete_df['amount'].sum()):,.2f}</b>)?"
+        msg_html = L("Delete <b>{n} transactions</b> (Total: <b>{total}</b>)?", n=n_del,
+                     total=f"₪{float(rows_to_delete_df['amount'].sum()):,.2f}")
     st.markdown(f'<div class="danger-confirm-banner">{msg_html}</div>', unsafe_allow_html=True)
 
     dc1, dc2 = st.columns(2)
@@ -5911,6 +7169,25 @@ def _toggle_menu():
     st.session_state["menu_open"] = not st.session_state.get("menu_open", False)
 
 
+def _toggle_lang():
+    new = "en" if is_he() else "he"
+    # Dropdowns and choice lists send back the label shown on screen. Writing each current value again makes
+    # the app send it to the screen in the new language (otherwise an old-language label could come back).
+    for k in list(st.session_state.keys()):
+        try:
+            v = st.session_state[k]
+            if isinstance(v, str) or (isinstance(v, (list, tuple)) and v and all(isinstance(x, str) for x in v)):
+                st.session_state[k] = v
+        except Exception:
+            pass
+    st.session_state["lang"] = new
+    st.session_state["menu_open"] = False
+    try:
+        save_app_settings({"language": new}, commit_msg=f"Language: {new}")
+    except Exception:
+        pass
+
+
 def _close_menu():
     st.session_state["menu_open"] = False
 
@@ -5981,7 +7258,7 @@ bank_cash_now = current_liquid_cash + card_pending["total"]
 # ---- Screen settings live in the page URL too. If the phone drops the connection long enough for the server to
 # end the session (or the app restarts), the new session reads them back: same tab, filters and chart settings.
 _URL_STATE_KEYS = (
-    "active_tab", "dark_mode", "period_sel", "pm_sel", "selected_ym_range", "home_mix_mode", "home_mix_kind", "home_mix_hidden",
+    "active_tab", "dark_mode", "lang", "period_sel", "pm_sel", "selected_ym_range", "home_mix_mode", "home_mix_kind", "home_mix_hidden",
     "budget_month", "act_type_filter", "act_cat_filter", "act_sort_col", "act_sort_asc", "act_page_size",
     "selected_trip_view", "an_show_expenses", "an_selected_cats", "an_ym_range", "an_show_income", "an_selected_inc_cats",
     "an_show_savings", "an_selected_sav_accts", "an_ignore_trips", "an_proj_enabled", "an_proj_months", "an_proj_conf",
@@ -6038,6 +7315,10 @@ if not st.session_state.get("_url_state_read"):
         for _k in _KEEP_WIDGET_KEYS:
             if _k in st.session_state:
                 st.session_state["_keep_" + _k] = st.session_state[_k]
+
+if "lang" not in st.session_state:
+    st.session_state["lang"] = "he" if get_app_setting(db, "language", "en") == "he" else "en"
+st._ft_tr, st._ft_is_he, st._ft_tr_fig = tr, is_he, _tr_fig
 
 st.session_state["_data_changed"] = False  # a full run reloads everything
 dark_mode = bool(st.session_state["dark_mode"])
@@ -6107,6 +7388,7 @@ def render_side_menu():
                 st.button(tid, key=f"nav_{tid}", type="primary" if tid == active_tab else "secondary",
                           on_click=_nav_to, args=(tid,), **FULL)
             st.markdown('<div class="drawer-section">Settings</div>', unsafe_allow_html=True)
+            st.button("🌐 English" if is_he() else "🌐 עברית", key="menu_lang_btn", on_click=_toggle_lang, **FULL)
             for dkey, dlbl in MENU_SETTINGS:
                 st.button(dlbl, key=f"menu_dlg_{dkey}", on_click=_open_menu_dialog, args=(dkey,), **FULL)
         with st.container():
@@ -6818,6 +8100,16 @@ def open_suggest_dialog():
         js = (_SUGGEST_SEND_JS
               .replace("__PAYLOAD__", json.dumps(payload).replace("</", "<\\/"))
               .replace("__COLOR__", get_theme()["text_main"]))
+        if is_he():
+            for en_t, he_t in (
+                ("You're offline. Your text is still in the box: send it again when you're online.",
+                 "אין חיבור לאינטרנט. הטקסט שלך עדיין בתיבה: שלחו שוב כשתהיו מחוברים."),
+                ("Sending…", "שולח…"), ("Sent. Thanks for the suggestion!", "נשלח. תודה על ההצעה!"),
+                ("Couldn't send it", "לא ניתן היה לשלוח"), (". Tap Send to try again.", ". הקישו שליחה כדי לנסות שוב."),
+                ("Couldn't reach the mail service. Check your internet and tap Send again.",
+                 "אין גישה לשירות הדואר. בדקו את החיבור לאינטרנט והקישו שליחה שוב."),
+            ):
+                js = js.replace(en_t, he_t)
         _html_snippet(js, 48)
 
 
@@ -7349,13 +8641,13 @@ def render_month_prediction():
         _swipe_peeks(_pm_peek(prev_ym), _pm_peek(next_ym), prev_ym, next_ym)
         n1, n2, n3 = st.columns([0.55, 3, 0.55], vertical_alignment="center")
         with n1:
-            st.button("‹", key="pm_prev_btn", disabled=prev_ym is None, on_click=_set_pm_month, args=(prev_ym,), **FULL)
+            st.button("›" if is_he() else "‹", key="pm_prev_btn", disabled=prev_ym is None, on_click=_set_pm_month, args=(prev_ym,), **FULL)
         with n2:
             title = pd.Timestamp(f"{sel}-01").strftime("%B %Y")
             hint = "now · swipe for past months" if is_cur else "swipe or tap ‹ ›"
             st.markdown(f'<div class="pm-nav"><b>{title}</b><span>{hint}</span></div>', unsafe_allow_html=True)
         with n3:
-            st.button("›", key="pm_next_btn", disabled=next_ym is None, on_click=_set_pm_month, args=(next_ym,), **FULL)
+            st.button("‹" if is_he() else "›", key="pm_next_btn", disabled=next_ym is None, on_click=_set_pm_month, args=(next_ym,), **FULL)
         if is_cur:
             _render_current_month_card(pi, prev_ym)
         else:
@@ -8032,7 +9324,7 @@ elif active_tab == "Activity":
                     return
                 p_prev, p_mid, p_next = st.columns([1.0, 1.7, 1.0], vertical_alignment="center")
                 with p_prev:
-                    st.button("◀", key=f"pg_prev_{pos_tag}", disabled=(cur_p <= 1), on_click=_set_page, args=(cur_p - 1,), **FULL)
+                    st.button("▶" if is_he() else "◀", key=f"pg_prev_{pos_tag}", disabled=(cur_p <= 1), on_click=_set_page, args=(cur_p - 1,), **FULL)
                 with p_mid:
                     wkey = f"pg_sel_{pos_tag}_{cur_p}_{tot_pages}"
                     mobile_selectbox(
@@ -8041,7 +9333,7 @@ elif active_tab == "Activity":
                         key=wkey, on_change=_on_page_select, args=(wkey,),
                     )
                 with p_next:
-                    st.button("▶", key=f"pg_next_{pos_tag}", disabled=(cur_p >= tot_pages), on_click=_set_page, args=(cur_p + 1,), **FULL)
+                    st.button("◀" if is_he() else "▶", key=f"pg_next_{pos_tag}", disabled=(cur_p >= tot_pages), on_click=_set_page, args=(cur_p + 1,), **FULL)
 
             _pagination("top")
 
@@ -8163,7 +9455,7 @@ elif active_tab == "Wealth":
             col = acct_color.get(acct_lbl, "#3b82f6")
             pct = srow["Total"] / max(tot_wealth, 1.0) * 100.0
             st.markdown(
-                f'<div class="ft-card row-card" style="border-left:4px solid {col};">'
+                f'<div class="ft-card row-card" style="{_bl()}:4px solid {col};">'
                 f'<div class="row-head"><span><span style="color:{col};">●</span> {esc(acct_lbl)} <span class="ft-sub">({int(srow["Count"])})</span></span>'
                 f'<span>₪{srow["Total"]:,.0f} <span class="ft-sub">{pct:.1f}%</span></span></div>'
                 f'<div class="ft-bar-bg"><div class="ft-bar" style="width:{min(100.0, pct):.1f}%;background:{col};"></div></div></div>',
@@ -8243,12 +9535,12 @@ elif active_tab == "Trips":
                     _prev_t, _next_t = _order[(_ti - 1) % len(_order)], _order[(_ti + 1) % len(_order)]
                     tn1, tn2, tn3 = st.columns([0.55, 3, 0.55], vertical_alignment="center")
                     with tn1:
-                        st.button("‹", key="trip_prev_btn", on_click=_open_trip, args=(_prev_t,), help=f"Previous: {_prev_t}", **FULL)
+                        st.button("›" if is_he() else "‹", key="trip_prev_btn", on_click=_open_trip, args=(_prev_t,), help=L("Previous: {name}", name=_prev_t), **FULL)
                     with tn2:
                         st.markdown(f'<div class="pm-nav"><span>Trip {_ti + 1} of {len(_order)} · swipe left or right</span></div>',
                                     unsafe_allow_html=True)
                     with tn3:
-                        st.button("›", key="trip_next_btn", on_click=_open_trip, args=(_next_t,), help=f"Next: {_next_t}", **FULL)
+                        st.button("‹" if is_he() else "›", key="trip_next_btn", on_click=_open_trip, args=(_next_t,), help=L("Next: {name}", name=_next_t), **FULL)
 
                     def _trip_peek(name):
                         j = _order.index(name)
@@ -8785,13 +10077,15 @@ elif active_tab == "Goals":
                     singles = [(c, v, need_pm / v) for c, v in disc if need_pm / v <= 0.6]
                     if singles:
                         c, v, frac = min(singles, key=lambda x: x[2])
-                        tips.append(f"Cut <b>{esc(short_cat(c))}</b> by <b>{frac * 100:.0f}%</b> (≈₪{need_pm:,.0f}/mo of your ₪{v:,.0f}/mo average)")
+                        tips.append(L("Cut <b>{cat}</b> by <b>{pct}</b> (≈{need}/mo of your {avg}/mo average)", cat=esc(short_cat(c)),
+                                      pct=f"{frac * 100:.0f}%", need=f"₪{need_pm:,.0f}", avg=f"₪{v:,.0f}"))
                     elif len(disc) >= 2:
                         top = disc[:3]
                         frac = need_pm / sum(v for _, v in top)
                         if frac <= 0.6:
-                            names = ", ".join(esc(short_cat(c)) for c, _ in top)
-                            tips.append(f"Trim {names} by <b>{frac * 100:.0f}%</b> each (≈₪{need_pm:,.0f}/mo together)")
+                            names = ", ".join(esc(tr(short_cat(c))) for c, _ in top)
+                            tips.append(L("Trim {names} by <b>{pct}</b> each (≈{need}/mo together)", names=names,
+                                          pct=f"{frac * 100:.0f}%", need=f"₪{need_pm:,.0f}"))
                 if r["eta_m"] is not None:
                     late = r["eta_m"] - r["due_m"]
                     tips.append(f"Move the due date to <b>{month_to_date(r['eta_m']):%m/%y}</b> (+{late} month{'s' if late != 1 else ''})")
@@ -8873,7 +10167,7 @@ elif active_tab == "Goals":
                 goal_box = st.container()
                 goal_box.markdown(
                     '<div class="ft-marker tap-card' + (' goal-open-wrap' if is_open else '') + '"></div>'
-                    + (f'<style>.st-key-goal_ctrl_{g["id"]} {{ border-left-color: {col} !important; }}</style>' if is_open else ''),
+                    + (f'<style>.st-key-goal_ctrl_{g["id"]} {{ {_bl()}-color: {col} !important; }}</style>' if is_open else ''),
                     unsafe_allow_html=True,
                 )
                 goal_box.markdown(goal_card_html({
@@ -8944,7 +10238,7 @@ elif active_tab == "Budgets":
                     pace = r["spent"] / max(month_frac, 0.01)
                     sub += f" • on pace for ₪{pace:,.0f}" + (" (over the limit)" if pace > r["limit"] else "")
                 st.markdown(
-                    f'<div class="ft-card row-card" style="border-left:4px solid {ccol};">'
+                    f'<div class="ft-card row-card" style="{_bl()}:4px solid {ccol};">'
                     f'<div class="row-head"><span>{esc(r["category"])}</span><span>₪{r["spent"]:,.0f} <span class="ft-sub">/ ₪{r["limit"]:,.0f}</span></span></div>'
                     f'<div class="ft-bar-bg"><div class="ft-bar" style="width:{min(100.0, r["pct"]):.1f}%;background:{bar_col};"></div></div>'
                     f'<div class="ft-sub" style="margin-top:4px;">{r["pct"]:.0f}% used • {sub}</div></div>',
@@ -9033,7 +10327,7 @@ elif active_tab == "Budgets":
                         for it in sorted(items, key=lambda x: (x["met"], -x["spent"] / max(x["limit"], 1)))
                     )
                     return (
-                        f'<div class="ft-card row-card" style="border-left:4px solid {head_col};">'
+                        f'<div class="ft-card row-card" style="{_bl()}:4px solid {head_col};">'
                         f'<div class="row-head"><span>{fmt_short_ym(ym)}</span><span style="color:{head_col} !important;font-size:0.78rem;">{head_txt}</span></div>'
                         f'{lines}</div>'
                     )
@@ -9094,13 +10388,13 @@ elif active_tab == "Recurring":
                 total = sum(t["amount"] for t in r["txs"])
                 cards.append(
                     f'<details class="rec-det"><summary>'
-                    f'<div class="ft-card rec-card" style="border-left:4px solid {ccol};">'
+                    f'<div class="ft-card rec-card" style="{_bl()}:4px solid {ccol};">'
                     f'<div class="tx-icon">{icon}</div>'
                     f'<div class="rec-main"><div class="rec-name">{esc(clean_name)}</div>'
                     f'<div class="tx-meta">{next_lbl} • {r["count"]} charges</div></div>'
                     f'<div class="rec-right"><div class="rec-amt">₪{r["typical"]:,.0f}</div><div class="ft-sub">{eq}</div></div>'
                     f'<div class="rec-chev">▸</div></div></summary>'
-                    f'<div class="ft-card rec-tx-list" style="border-left:4px solid {ccol};">{rows_html}'
+                    f'<div class="ft-card rec-tx-list" style="{_bl()}:4px solid {ccol};">{rows_html}'
                     f'<div class="rec-tx rec-tx-total"><span class="rec-tx-date"></span><span class="rec-tx-desc">Total ({len(r["txs"])} charges)</span>'
                     f'<span class="rec-tx-amt">₪{total:,.2f}</span></div></div></details>'
                 )
