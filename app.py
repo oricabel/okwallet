@@ -30,15 +30,22 @@ import streamlit.components.v1 as components
 # ==============================================================================
 # 0. VERSION
 # ==============================================================================
-APP_VERSION = "49.0"
-APP_BUILD_DATE = "2026-12-07"
+APP_VERSION = "50.0"
+APP_BUILD_DATE = "2026-12-11"
 
 # Web3Forms access key for "Add a suggestion" (web3forms.com). It can only send mail to the
 # address it was created for, so it is safe in the public phone app. Empty = not connected yet.
 WEB3FORMS_KEY = "81bccb79-37cc-4d2d-9a38-172a73d60904"
 
+# OKwallet moved to a new web app; this phone app is no longer updated. Shown each time the app opens.
+NEW_APP_URL = "https://okwallet-web.pages.dev"
+
 # Short update history for the "What's new" pop-up (newest first). Full details: CHANGELOG.md.
 WHATS_NEW = [
+    ("50.0", "2026-12-11", [
+        "OKwallet has moved to a new, faster web app. This app will no longer be updated or supported.",
+        "Each time this app opens, a window links to the new app and lets you download your data to open there.",
+    ]),
     ("49.0", "2026-12-07", [
         "Goal cards, data sources and the category lists on Home and in trips open and close instantly, without waiting for the app.",
         "Category lists show the 25 biggest transactions, with a row that opens all of them in Activity.",
@@ -866,6 +873,16 @@ HE.update({
     "This goal is funded on time. No changes needed.": "היעד הזה ממומן בזמן. אין צורך בשינויים.",
     "Tap for details ▾": "הקישו לפרטים ▾",
     "Tap to close ▴": "הקישו לסגירה ▴",
+    "OKwallet has moved": "OKwallet עברה לכתובת חדשה",
+    "OKwallet now lives in a new, faster web app. This app will no longer be updated or supported.": "OKwallet נמצאת עכשיו באפליקציית רשת חדשה ומהירה יותר. האפליקציה הזו לא תעודכן ולא תקבל תמיכה יותר.",
+    "Open the new OKwallet": "פתיחת OKwallet החדשה",
+    "To bring your data: download a backup here, then in the new app open that file.": "כדי להעביר את הנתונים: הורידו כאן גיבוי, ואז פתחו את הקובץ באפליקציה החדשה.",
+    "Download my data": "הורדת הנתונים שלי",
+    "This app is no longer supported.": "האפליקציה הזו כבר לא נתמכת.",
+    "Open the new app": "פתיחת האפליקציה החדשה",
+    "Close": "סגירה",
+    "OKwallet has moved to a new, faster web app. This app will no longer be updated or supported.": "OKwallet עברה לאפליקציית רשת חדשה ומהירה יותר. האפליקציה הזו לא תעודכן ולא תקבל תמיכה יותר.",
+    "Each time this app opens, a window links to the new app and lets you download your data to open there.": "בכל פתיחה של האפליקציה מופיע חלון עם קישור לאפליקציה החדשה ואפשרות להוריד את הנתונים כדי לפתוח אותם שם.",
     "bridge": "גשר",
     'Goal cards, data sources and the category lists on Home and in trips open and close instantly, without waiting for the app.': 'כרטיסי יעדים, מקורות נתונים ורשימות הקטגוריות בבית ובטיולים נפתחים ונסגרים מיד, בלי לחכות לאפליקציה.',
     'Category lists show the 25 biggest transactions, with a row that opens all of them in Activity.': 'רשימות הקטגוריות מציגות את 25 העסקאות הגדולות, עם שורה שפותחת את כולן בתנועות.',
@@ -1961,6 +1978,16 @@ BLK(drawer-foot-box) .st-key-menu_suggest_btn button, BLK(drawer-foot-box) .st-k
 .stApp BLK(drawer-foot-box) .st-key-menu_suggest_btn button span { font-size: 0.8rem !important; font-weight: 500 !important; color: var(--menu-text) !important; }
 .stApp BLK(drawer-foot-box) button:hover { filter: brightness(1.08); }
 /* What's new pop-up */
+.moved-banner { margin: 2px 0 6px; padding: 8px 12px; border-radius: 12px; font-size: 0.86rem; font-weight: 600;
+    background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); color: var(--text-primary, inherit);
+    display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between; }
+.moved-banner a { color: var(--sel-border, #3b82f6) !important; text-decoration: none; font-weight: 700; white-space: nowrap; }
+.moved-box { display: flex; flex-direction: column; gap: 10px; padding-bottom: 4px; }
+.moved-text { font-size: 0.95rem; line-height: 1.45; }
+.moved-text.small { font-size: 0.85rem; opacity: 0.8; }
+.moved-link { display: block; text-align: center; padding: 12px; border-radius: 12px; font-weight: 800; font-size: 1rem;
+    background: var(--sel-border, #3b82f6); color: #fff !important; text-decoration: none !important; }
+.moved-url { text-align: center; font-size: 0.8rem; opacity: 0.7; direction: ltr; unicode-bidi: isolate; }
 .wn-list { display: flex; flex-direction: column; gap: 14px; }
 .wn-item { border: 1px solid var(--border-col); border-radius: 12px; padding: 10px 12px; background: var(--bg-elevated); }
 .wn-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
@@ -7723,6 +7750,11 @@ with hdr_l:
 with hdr_r:
     st.button("☰", key="menu_btn", on_click=_toggle_menu, help="Menu")
 st.text_input("bridge", key="_ft_bridge", label_visibility="collapsed", on_change=_ft_bridge_cb)
+st.markdown(
+    '<div class="moved-banner"><span>This app is no longer supported.</span> '
+    f'<a href="{NEW_APP_URL}" target="_blank" rel="noopener">{esc(tr("Open the new app"))} ↗</a></div>',
+    unsafe_allow_html=True,
+)
 
 
 MENU_SETTINGS = [
@@ -8393,6 +8425,28 @@ def _fmt_wn_date(d):
         return str(d)
 
 
+@st.dialog("OKwallet has moved")
+def open_moved_dialog():
+    st.markdown(
+        '<div class="moved-box">'
+        '<div class="moved-text">OKwallet now lives in a new, faster web app. This app will no longer be updated or supported.</div>'
+        f'<a class="moved-link" href="{NEW_APP_URL}" target="_blank" rel="noopener">{esc(tr("Open the new OKwallet"))} ↗</a>'
+        f'<div class="moved-url">{esc(NEW_APP_URL)}</div>'
+        '<div class="moved-text small">To bring your data: download a backup here, then in the new app open that file.</div></div>',
+        unsafe_allow_html=True,
+    )
+    try:
+        st.download_button(
+            "Download my data", data=_full_backup_bytes(),
+            file_name=f"okwallet-backup-{datetime.date.today():%Y-%m-%d}.db", mime="application/octet-stream",
+            key="moved_backup_dl", use_container_width=True,
+        )
+    except Exception:
+        pass
+    if st.button("Close", key="moved_close", use_container_width=True):
+        st.rerun()
+
+
 @st.dialog("What's new")
 def open_whats_new_dialog():
     parts = ['<div class="wn-list">']
@@ -8511,6 +8565,11 @@ if _dlg_name != "suggest":
     st.session_state.pop("_suggest_payload", None)
 if _dlg_name in _MENU_DIALOGS:
     _MENU_DIALOGS[_dlg_name]()
+elif not st.session_state.get("_moved_shown"):
+    # Every time the app opens: OKwallet has moved to the web app
+    st.session_state["_moved_shown"] = True
+    st.session_state["_wn_checked"] = True
+    open_moved_dialog()
 elif (not (expenses_df.empty and incomes_df.empty)
       and not st.session_state.get("_wn_checked")
       and get_app_setting(db, "whats_new_seen", "") != APP_VERSION):
